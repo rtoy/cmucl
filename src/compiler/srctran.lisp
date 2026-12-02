@@ -2882,8 +2882,22 @@
 		       (ash (1- (ash 1 vm:word-bits))
 			    (- (continuation-value size) vm:word-bits))
 		       `(ash ,(1- (ash 1 vm:word-bits))
-			     (- size vm:word-bits)))))
-    `(logand ,shift-form ,mask-form)))
+			     (- size vm:word-bits))))
+	(int-type (continuation-type int)))
+    ;; If INT can be a bignum, shifting it conses a copy of the whole
+    ;; bignum, so extract the bits of a bignum directly.  This isn't
+    ;; needed if INT fits in a word, or if POSN is 0, where there is no
+    ;; shift and modular arithmetic can still apply.
+    (if (or (csubtypep int-type
+		       (specifier-type '(or (signed-byte #.vm:word-bits)
+					    (unsigned-byte #.vm:word-bits))))
+	    (and (constant-continuation-p posn)
+		 (zerop (continuation-value posn))))
+	`(logand ,shift-form ,mask-form)
+	`(if (typep int 'fixnum)
+	     (logand ,shift-form ,mask-form)
+	     (truly-the (unsigned-byte #.vm:word-bits)
+			(bignum::%bignum-load-byte size posn int))))))
 
 (deftransform %mask-field ((size posn int)
 			   (fixnum fixnum integer)

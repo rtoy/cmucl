@@ -1604,10 +1604,10 @@ significant bit of INTEGER is bit 0."
 
 
 (defun %ldb (size posn integer)
-  (if (typep integer '(or (signed-byte 32) (unsigned-byte 32)))
+  (if (typep integer 'fixnum)
       (logand (ash integer (- posn))
 	      (1- (ash 1 size)))
-      (bignum:bignum-load-byte (byte size posn) integer)))
+      (bignum::%bignum-load-byte size posn integer)))
 
 (defun %mask-field (size posn integer)
   (logand integer (ash (1- (ash 1 size)) posn)))

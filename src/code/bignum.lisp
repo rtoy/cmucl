@@ -2301,12 +2301,8 @@ down to individual words.")
 ;;;; LDB (load byte)
 
 #|
-FOR NOW WE DON'T USE LDB OR DPB.  WE USE SHIFTS AND MASKS IN NUMBERS.LISP WHICH
-IS LESS EFFICIENT BUT EASIER TO MAINTAIN.  BILL SAYS THIS CODE CERTAINLY WORKS!
-
-Not really.  It doesn't handle negative numbers very well and still
-needs work.  Having said that, I (RLT) think bignum-load-byte and
-friends is working.
+%LDB in numbers.lisp uses BIGNUM-LOAD-BYTE for bignums.  DPB still
+uses shifts and masks; BIGNUM-DEPOSIT-BYTE is not used.
 
 |#
 
@@ -2316,11 +2312,19 @@ friends is working.
 ;;;
 (defun bignum-load-byte (byte bignum)
   (declare (type bignum-type bignum))
-  (let ((byte-len (byte-size byte))
-	(byte-pos (byte-position byte)))
-    (if (< byte-len maximum-fixnum-bits)
-	(bignum-ldb-fixnum-res bignum byte-len byte-pos)
-	(bignum-ldb-bignum-res bignum byte-len byte-pos))))
+  (%bignum-load-byte (byte-size byte) (byte-position byte) bignum))
+
+;;; %BIGNUM-LOAD-BYTE -- Internal.
+;;;
+;;; Like BIGNUM-LOAD-BYTE, but the size and position are passed
+;;; separately so that no byte specifier is consed.  Used by %LDB.
+;;;
+(defun %bignum-load-byte (byte-len byte-pos bignum)
+  (declare (type bignum-type bignum)
+	   (type (and fixnum unsigned-byte) byte-len byte-pos))
+  (if (< byte-len maximum-fixnum-bits)
+      (bignum-ldb-fixnum-res bignum byte-len byte-pos)
+      (bignum-ldb-bignum-res bignum byte-len byte-pos)))
 
 ;;; Create a 32-bit word containing the specified number of 1 bits,
 ;;; right-justified in the 32-bit word.

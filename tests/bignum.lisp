@@ -97,7 +97,10 @@
   ;; LDB of a bignum must give the same result as shifting and
   ;; masking, including for negative bignums and fields that cross or
   ;; start on digit boundaries.  The result must be normalized.
-  (dolist (x (list (ash 1 40)
+  (dolist (x (list (ash 1 30)
+		   (- (ash 1 31))
+		   (1- (ash 1 32))
+		   (ash 1 40)
 		   (1- (ash 1 100))
 		   (- (ash 1 100))
 		   #x123456789abcdef0123456789abcdef
@@ -108,9 +111,16 @@
 	(assert-eql (logand (ash x (- pos)) (1- (ash 1 size)))
 		    (ldb (byte size pos) x)
 		    x size pos))))
-  ;; Extracting a small field must not cons a copy of the bignum.
+  ;; Extracting a small field must not cons a copy of the bignum,
+  ;; whether or not the compiler can tell the field fits in a word.
   (let ((w (1- (ash 1 1000000)))
-	(start (ext:get-bytes-consed)))
-    (ldb (byte 300 100) w)
-    (assert-true (< (- (ext:get-bytes-consed) start) 10000))))
+	(f (compile nil '(lambda (x)
+			  (declare (integer x))
+			  (ldb (byte 32 100) x)))))
+    (let ((start (ext:get-bytes-consed)))
+      (ldb (byte 300 100) w)
+      (assert-true (< (- (ext:get-bytes-consed) start) 10000)))
+    (let ((start (ext:get-bytes-consed)))
+      (assert-eql (1- (ash 1 32)) (funcall f w))
+      (assert-true (< (- (ext:get-bytes-consed) start) 10000)))))
  
