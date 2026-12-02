@@ -5061,6 +5061,58 @@ msgid ""
 msgstr ""
 
 #: src/code/irrat.lisp
+msgid ""
+"Return two values, an integer W and an integer NW >= N, such that\n"
+"  |W - 2^NW*2/pi| < 2.  Bit NW-J of W is bit J of 2/pi after the\n"
+"  binary point.  The bits for the largest N so far are cached and\n"
+"  returned as is."
+msgstr ""
+
+#: src/code/irrat.lisp
+msgid ""
+"Compute XF*2^-F*2/pi mod 4 using at least N bits of 2/pi, keeping P\n"
+"  fraction bits.  Three values are returned: K, the nearest integer\n"
+"  mod 4, the signed fraction FRAC such that the product is\n"
+"  K + FRAC*2^-P (mod 4), and the number of chunks used.  The error in\n"
+"  FRAC is less than the number of chunks plus 2.\n"
+"\n"
+"  XF is processed in chunks of P bits.  For each chunk, bits of 2/pi\n"
+"  that contribute a multiple of 4 are skipped, as are those that\n"
+"  contribute less than 2^-8 units of 2^-P."
+msgstr ""
+
+#: src/code/irrat.lisp
+msgid ""
+"The maximum number of bits of 2/pi that may be used to reduce a\n"
+"  rational argument of SIN, COS, TAN, or CIS."
+msgstr ""
+
+#: src/code/irrat.lisp
+msgid ""
+"Reducing a rational argument needs ~S bits of 2/pi, exceeding limit ~S."
+msgstr ""
+
+#: src/code/irrat.lisp
+msgid ""
+"Reduce the rational X modulo pi/2.  Two values are returned: an\n"
+"  integer K and a double-float R such that X = K*pi/2 + R (mod 2*pi),\n"
+"  with |R| approximately bounded by pi/4.  If X is exactly\n"
+"  representable as a double-float, %IEEE754-REM-PI/2 is used.\n"
+"  Otherwise, |X| is written as a fixed-point number and multiplied by\n"
+"  2/pi, computing only the bits that contribute to the result mod 4.\n"
+"  Since the trig functions of a rational return a single-float, R\n"
+"  needs a relative error less than 2^-40, or, if |R| < 2^-151, just\n"
+"  the correct sign."
+msgstr ""
+
+#: src/code/irrat.lisp
+msgid ""
+"Return the sine and cosine of the rational X as double-floats.  The\n"
+"  argument reduction is exact, so the results are accurate even when X\n"
+"  is large or very close to a multiple of pi/2."
+msgstr ""
+
+#: src/code/irrat.lisp
 msgid "Return the sine of NUMBER."
 msgstr ""
 

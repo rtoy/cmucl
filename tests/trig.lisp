@@ -792,3 +792,80 @@
       (get-signs (atanh-def #c(2d0 +1d-20)))
     (assert-true (check-signs #'atanh #c(2d0 0d0) tr ti))
     (assert-true (check-signs #'atanh #c(2w0 0w0) tr ti))))
+
+(define-test sin.rational
+  "Test sin of rationals, including large values and values close
+  to a multiple of pi/2."
+  (:tag :sin)
+  (assert-eql 0.3271947 (sin 1/3))
+  (assert-eql -2.6676418e-7 (sin 355/113))
+  (assert-eql 2.6676418e-7 (sin -355/113))
+  (assert-eql 5.778906e-10 (sin 103993/33102))
+  (assert-eql 7.817937e-17 (sin 245850922/78256779))
+  (assert-eql 0.10583257 (sin 16777217))
+  (assert-eql -0.85220087 (sin (expt 10 22)))
+  (assert-eql 0.25084522 (sin (expt 10 39)))
+  (assert-eql -0.98575044 (sin (expt 10 300)))
+  (assert-eql -0.24599384 (sin (/ (expt 10 300) 7)))
+  (assert-eql -0.19033459 (sin (expt 2 2000)))
+  (assert-eql 4.3918417e-17 (sin 30246273033735921))
+  (assert-eql 1.1884886e-20 (sin 2646693125139304345))
+  (assert-eql 0.2834989 (sin (+ 1/10 (expt 2 120))))
+  (assert-eql -0.2834989 (sin (- (+ 1/10 (expt 2 120))))))
+
+(define-test cos.rational
+  "Test cos of rationals, including large values and values close
+  to a multiple of pi/2."
+  (:tag :cos)
+  (assert-eql 0.994384 (cos 16777217))
+  (assert-eql 0.52321476 (cos (expt 10 22)))
+  (assert-eql -0.96802723 (cos (expt 10 39)))
+  (assert-eql -0.16821444 (cos (expt 10 300)))
+  (assert-eql -0.98171926 (cos (expt 2 2000)))
+  (assert-eql -0.9589726 (cos (+ 1/10 (expt 2 120))))
+  (assert-eql -0.9589726 (cos (- (+ 1/10 (expt 2 120)))))
+  (assert-eql -4.6871657e-19 (cos (* 6381956970095103 (expt 2 797))))
+  ;; Within 2^-200 of pi/2, below and above.  cos underflows, but
+  ;; the sign must be correct.
+  (assert-eql 0.0
+	      (cos (/ 2524172377308996935986705070621218418107321710744331485767684
+		      (expt 2 200))))
+  (assert-eql -0.0
+	      (cos (/ 2524172377308996935986705070621218418107321710744331485767685
+		      (expt 2 200)))))
+
+(define-test tan.rational
+  "Test tan of rationals, including large values and values close
+  to a multiple of pi/2."
+  (:tag :tan)
+  (assert-eql 0.34625354 (tan 1/3))
+  (assert-eql 2.6676418e-7 (tan 355/113))
+  (assert-eql 0.106430285 (tan 16777217))
+  (assert-eql -1.6287782 (tan (expt 10 22)))
+  (assert-eql -0.25913033 (tan (expt 10 39)))
+  (assert-eql 5.860082 (tan (expt 10 300)))
+  (assert-eql 0.19387883 (tan (expt 2 2000)))
+  (assert-eql -1.1884886e-20 (tan 2646693125139304345))
+  (assert-eql -0.29562777 (tan (+ 1/10 (expt 2 120))))
+  (assert-eql 0.29562777 (tan (- (+ 1/10 (expt 2 120)))))
+  (assert-eql -2.1334854e18 (tan (* 6381956970095103 (expt 2 797)))))
+
+(define-test cis.rational
+  "Test cis of rationals, including large values and values close
+  to a multiple of pi/2."
+  (:tag :cis)
+  (assert-eql #c(-1.0 -2.6676418e-7) (cis 355/113))
+  (assert-eql #c(-0.9589726 0.2834989) (cis (+ 1/10 (expt 2 120))))
+  (assert-eql #c(-0.9589726 -0.2834989) (cis (- (+ 1/10 (expt 2 120)))))
+  (assert-eql #c(-0.98171926 -0.19033459) (cis (expt 2 2000)))
+  (assert-eql #c(0.0 1.0)
+	      (cis (/ 2524172377308996935986705070621218418107321710744331485767684
+		      (expt 2 200)))))
+
+(define-test trig.rational-limit
+  "Test that reducing a very large rational signals an error."
+  (:tag :sin :cos :tan)
+  (let ((x (ash 1 (* 2 kernel::*trig-reduction-maximum-bits*))))
+    (assert-error 'kernel::trig-reduction-limit-error (sin x))
+    (assert-error 'kernel::trig-reduction-limit-error (cos x))
+    (assert-error 'kernel::trig-reduction-limit-error (tan x))))

@@ -998,10 +998,200 @@
      (atan (imagpart number) (realpart number)))))
 
 
+;;; Return an integer W such that |W - 2^PREC*2/pi| < 2.  The
+;;; Chudnovsky series
+;;;
+;;;   1/pi = 12*sum((-1)^k*(6*k)!*(13591409 + 545140134*k)
+;;;                 /((3*k)!*(k!)^3*640320^(3*k+3/2)), k, 0, inf)
+;;;
+;;; is summed exactly using binary splitting.  Each term adds about
+;;; 47 bits.  The sum gives pi = 426880*sqrt(10005)*Q/T, so 2/pi =
+;;; T*sqrt(10005)/(213440*10005*Q).
+(defun chudnovsky-2/pi (prec)
+  (declare (type unsigned-byte prec))
+  (let ((nterms (1+ (ceiling (+ prec 4) 47))))
+    ;; Return P, Q, and T for the terms from A to B-1, such that
+    ;; T/Q is the partial sum (scaled by the term for A) and P/Q is
+    ;; the ratio of the term for B to the term for A.
+    (labels ((split (a b)
+	       (if (= (- b a) 1)
+		   (if (zerop a)
+		       (values 1 1 13591409)
+		       (let ((p (* (- (* 6 a) 5) (- (* 2 a) 1) (- (* 6 a) 1))))
+			 (values p
+				 ;; 10939058860032000 = 640320^3/24
+				 (* a a a 10939058860032000)
+				 (* (if (oddp a) (- p) p)
+				    (+ 13591409 (* 545140134 a))))))
+		   (let ((mid (ash (+ a b) -1)))
+		     (multiple-value-bind (p1 q1 t1)
+			 (split a mid)
+		       (multiple-value-bind (p2 q2 t2)
+			   (split mid b)
+			 (values (* p1 p2)
+				 (* q1 q2)
+				 (+ (* t1 q2) (* p1 t2)))))))))
+      (multiple-value-bind (p q sum)
+	  (split 0 nterms)
+	(declare (ignore p))
+	(values (truncate (* sum (isqrt (ash 10005 (* 2 prec))))
+			  (* 213440 10005 q)))))))
+
+;;; Cache of (N . W) where W is the value returned by 2/PI-BITS.
+(defvar *2/pi-bits* nil)
+
+(defun 2/pi-bits (n)
+  "Return two values, an integer W and an integer NW >= N, such that
+  |W - 2^NW*2/pi| < 2.  Bit NW-J of W is bit J of 2/pi after the
+  binary point.  The bits for the largest N so far are cached and
+  returned as is."
+  (declare (type unsigned-byte n))
+  (let ((cache *2/pi-bits*))
+    (unless (and cache (>= (car cache) n))
+      (setf cache (cons n (ash (chudnovsky-2/pi (+ n 8)) -8)))
+      (setf *2/pi-bits* cache))
+    (values (cdr cache) (car cache))))
+
+(defun 2/pi-middle-product (xf f n p)
+  "Compute XF*2^-F*2/pi mod 4 using at least N bits of 2/pi, keeping P
+  fraction bits.  Three values are returned: K, the nearest integer
+  mod 4, the signed fraction FRAC such that the product is
+  K + FRAC*2^-P (mod 4), and the number of chunks used.  The error in
+  FRAC is less than the number of chunks plus 2.
+
+  XF is processed in chunks of P bits.  For each chunk, bits of 2/pi
+  that contribute a multiple of 4 are skipped, as are those that
+  contribute less than 2^-8 units of 2^-P."
+  (declare (type unsigned-byte xf f n p))
+  (flet ((load-bits (size pos integer)
+	   ;; LDB shifts the whole integer before masking, so use
+	   ;; BIGNUM-LOAD-BYTE to extract just the bits needed.
+	   (if (and (typep integer 'bignum) (> size 64))
+	       (bignum:bignum-load-byte (byte size pos) integer)
+	       (ldb (byte size pos) integer))))
+    (multiple-value-bind (w nw)
+	(2/pi-bits n)
+      ;; Positions below are relative to N bits of 2/pi.  The cached W
+      ;; has NW bits, so add S to get the position in W.
+      (let ((s (- nw n))
+	    (m (ash 1 (+ p 2)))
+	    (sum 0)
+	    (chunks 0))
+	(do ((tc 0 (+ tc p)))
+	    ((>= tc (integer-length xf)))
+	  (let ((xt (load-bits p tc xf))
+		(hi (min n (- (+ f n 2) tc)))
+		(lo (max 0 (- (+ f n) p tc p 8))))
+	    (incf chunks)
+	    (when (and (plusp xt) (> hi lo))
+	      (setf sum (mod (+ sum
+				(ash (* xt (load-bits (- hi lo) (+ lo s) w))
+				     (+ tc lo (- p f n))))
+			     m)))))
+	(multiple-value-bind (k frac)
+	    (round sum (ash 1 p))
+	  (values (logand k 3) frac chunks))))))
+
+(defparameter *trig-reduction-maximum-bits* 10000
+  "The maximum number of bits of 2/pi that may be used to reduce a
+  rational argument of SIN, COS, TAN, or CIS.")
+
+(define-condition trig-reduction-limit-error (error)
+  ((number :initarg :number :reader trig-reduction-number)
+   (bits :initarg :bits :reader trig-reduction-bits))
+  (:report (lambda (condition stream)
+	     (format stream (intl:gettext "Reducing a rational argument needs ~S bits of 2/pi, exceeding limit ~S.")
+		     (trig-reduction-bits condition)
+		     *trig-reduction-maximum-bits*))))
+
+(defun rational-rem-pi/2 (x)
+  "Reduce the rational X modulo pi/2.  Two values are returned: an
+  integer K and a double-float R such that X = K*pi/2 + R (mod 2*pi),
+  with |R| approximately bounded by pi/4.  If X is exactly
+  representable as a double-float, %IEEE754-REM-PI/2 is used.
+  Otherwise, |X| is written as a fixed-point number and multiplied by
+  2/pi, computing only the bits that contribute to the result mod 4.
+  Since the trig functions of a rational return a single-float, R
+  needs a relative error less than 2^-40, or, if |R| < 2^-151, just
+  the correct sign."
+  (declare (rational x))
+  (cond ((< (abs x) 3/4)
+	 (values 0 (coerce x 'double-float)))
+	((typep x '(signed-byte 53))
+	 (multiple-value-bind (n y0)
+	     (%ieee754-rem-pi/2 (coerce x 'double-float))
+	   (values n y0)))
+	(t
+	 (let ((a (abs (numerator x)))
+	       (b (denominator x))
+	       (continuedp nil))
+	   (do ((p 200 (* 2 p)))
+	       (nil)
+	     ;; XF*2^-F is |X| truncated to F fraction bits, and N bits
+	     ;; of 2/pi are used.  The errors from these are much less
+	     ;; than 2^-P.
+	     (let* ((f (if (= b 1) 0 (+ p 4)))
+		    (xf (if (= b 1) a (floor (ash a f) b)))
+		    (n (+ (max 0 (- (integer-length xf) f)) p 6)))
+	       (when (and (> n *trig-reduction-maximum-bits*)
+			  (not continuedp))
+		 ;; Allow the user to continue with the calculation,
+		 ;; possibly increasing the limit.
+		 (restart-case
+		     (error 'trig-reduction-limit-error
+			    :number x
+			    :bits n)
+		   (continue ()
+		     :report (lambda (stream)
+			       (write-string (intl:gettext "Continue with calculation") stream))
+		     (setf continuedp t))
+		   (new-limit ()
+		     :report (lambda (stream)
+			       (write-string (intl:gettext "Continue with calculation, update limit") stream))
+		     (setq *trig-reduction-maximum-bits* n))))
+	       (multiple-value-bind (k frac chunks)
+		   (2/pi-middle-product xf f n p)
+		 ;; The error in FRAC is less than E.  R = FRAC*2^-P*pi/2.
+		 (when (let ((e (+ chunks 2)))
+			 (or (> (abs frac) (ash e 40))
+			     (and (> (abs frac) e)
+				  (< (ash (+ (abs frac) e) 152) (ash 1 p)))))
+		   (let* ((len (integer-length frac))
+			  (r (* (scale-float (coerce (ash frac (- 64 len))
+						     'double-float)
+					     (- len 64 p))
+				(/ pi 2))))
+		     (return (if (minusp x)
+				 (values (- k) (- r))
+				 (values k r))))))))))))
+
+(defun rational-sincos (x)
+  "Return the sine and cosine of the rational X as double-floats.  The
+  argument reduction is exact, so the results are accurate even when X
+  is large or very close to a multiple of pi/2."
+  (declare (rational x))
+  (multiple-value-bind (k r)
+      (rational-rem-pi/2 x)
+    (multiple-value-bind (s c)
+	(%sincos r)
+      (case (logand k 3)
+	(0 (values s c))
+	(1 (values c (- s)))
+	(2 (values (- s) (- c)))
+	(t (values (- c) s))))))
+
 (defun sin (number)  
   "Return the sine of NUMBER."
   (number-dispatch ((number number))
-    (handle-reals %sin number)
+    ((rational)
+     (coerce (nth-value 0 (rational-sincos number)) 'single-float))
+    ((single-float)
+     (%sinf number))
+    ((double-float)
+     (%sin number))
+    #+double-double
+    ((double-double-float)
+     (dd-%sin number))
     ((complex)
      (let ((x (realpart number))
 	   (y (imagpart number)))
@@ -1011,7 +1201,15 @@
 (defun cos (number)
   "Return the cosine of NUMBER."
   (number-dispatch ((number number))
-    (handle-reals %cos number)
+    ((rational)
+     (coerce (nth-value 1 (rational-sincos number)) 'single-float))
+    ((single-float)
+     (%cosf number))
+    ((double-float)
+     (%cos number))
+    #+double-double
+    ((double-double-float)
+     (dd-%cos number))
     ((complex)
      (let ((x (realpart number))
 	   (y (imagpart number)))
@@ -1021,7 +1219,17 @@
 (defun tan (number)
   "Return the tangent of NUMBER."
   (number-dispatch ((number number))
-    (handle-reals %tan number)
+    ((rational)
+     (multiple-value-bind (s c)
+	 (rational-sincos number)
+       (coerce (/ s c) 'single-float)))
+    ((single-float)
+     (%tanf number))
+    ((double-float)
+     (%tan number))
+    #+double-double
+    ((double-double-float)
+     (dd-%tan number))
     ((complex)
      (complex-tan number))))
 
@@ -1030,12 +1238,16 @@
   (if (complexp theta)
       (error (intl:gettext "Argument to CIS is complex: ~S") theta)
       (number-dispatch ((theta real))
-	(((foreach rational single-float))
-	 (let ((arg (coerce theta 'single-float)))
-	   (multiple-value-bind (ign s c)
-	       (%%sincosf arg)
-	     (declare (ignore ign))
-	     (complex c s))))
+	((rational)
+	 (multiple-value-bind (s c)
+	     (rational-sincos theta)
+	   (complex (coerce c 'single-float)
+		    (coerce s 'single-float))))
+	((single-float)
+	 (multiple-value-bind (ign s c)
+	     (%%sincosf theta)
+	   (declare (ignore ign))
+	   (complex c s)))
 	((double-float)
 	 (multiple-value-bind (ign s c)
 	     (%%sincos theta)
