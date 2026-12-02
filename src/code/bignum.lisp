@@ -2412,7 +2412,7 @@ friends is working.
 ;;;
 (defun bignum-ldb-bignum-res (bignum byte-len byte-pos)
   (declare (type bignum bignum)
-	   (type (and fixnum (integer 33)) byte-len)
+	   (type (and fixnum unsigned-byte) byte-len)
 	   (type (and fixnum unsigned-byte) byte-pos)
 	   (optimize (speed 3)))
   (multiple-value-bind (skipped-digits pos)
@@ -2429,7 +2429,7 @@ friends is working.
 	  (setf (%bignum-ref res 0)
 		(logand (%ashr (%bignum-ref bignum skipped-digits) pos)
 			(%make-ones byte-len)))
-	  res))
+	  (%normalize-bignum res 1)))
        (t
 	(make-unaligned-ldb-bignum bignum bignum-len
 				   byte-len skipped-digits pos))))))

@@ -1604,11 +1604,6 @@ significant bit of INTEGER is bit 0."
 
 
 (defun %ldb (size posn integer)
-  (logand (ash integer (- posn))
-	  (1- (ash 1 size))))
-
-#+nil
-(defun %ldb (size posn integer)
   (if (typep integer '(or (signed-byte 32) (unsigned-byte 32)))
       (logand (ash integer (- posn))
 	      (1- (ash 1 size)))

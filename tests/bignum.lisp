@@ -92,3 +92,25 @@
 	   (setf res (bignum::classical-multiply-bignums r1 r2))))
 	(print res)))))
 
+(define-test issue.716.ldb-bignum
+    (:tag :issues)
+  ;; LDB of a bignum must give the same result as shifting and
+  ;; masking, including for negative bignums and fields that cross or
+  ;; start on digit boundaries.  The result must be normalized.
+  (dolist (x (list (ash 1 40)
+		   (1- (ash 1 100))
+		   (- (ash 1 100))
+		   #x123456789abcdef0123456789abcdef
+		   (- #x123456789abcdef0123456789abcdef)
+		   (- (1- (ash 1 64)))))
+    (dolist (size '(0 1 29 30 31 32 33 63 64 65 100 200))
+      (dolist (pos '(0 1 31 32 33 63 64 65 99 100 150 300))
+	(assert-eql (logand (ash x (- pos)) (1- (ash 1 size)))
+		    (ldb (byte size pos) x)
+		    x size pos))))
+  ;; Extracting a small field must not cons a copy of the bignum.
+  (let ((w (1- (ash 1 1000000)))
+	(start (ext:get-bytes-consed)))
+    (ldb (byte 300 100) w)
+    (assert-true (< (- (ext:get-bytes-consed) start) 10000))))
+ 
