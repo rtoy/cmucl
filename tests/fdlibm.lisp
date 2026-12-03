@@ -405,6 +405,13 @@
     (assert-equalp k
 		   (kernel:%log10 (float (expt 10 k) 1d0)))))
 
+(define-test %log10f-basic-tests
+    (:tag :fdlibm)
+  ;; %log10(10^k) = k
+  (dotimes (k 23)
+    (assert-equalp k
+		   (kernel:%log10f (float (expt 10 k) 1f0)))))
+
 (def-float-exceptions-tests kernel:%log10
     (:tag :fdlibm)
   (assert-error 'division-by-zero
@@ -451,7 +458,9 @@
     (assert-equal ext:double-float-negative-infinity
 		  (kernel:%scalbn most-negative-double-float 2))))
 
-;;; These tests taken from github.com/rtoy/fdlibm-js
+;;; These tests taken from github.com/rtoy/fdlibm-js for the
+;;; double-float functions.  The single-float tests are modifications
+;;; of the double-float tests.
 (define-test acosh-basic-tests
     (:tag :fdlibm)
   ;; acosh(1) = 0
@@ -469,13 +478,28 @@
 	      #+core-math 710.475860073944d0
 	      (acosh most-positive-double-float)))
 
+(define-test acoshf-basic-tests
+    (:tag :fdlibm)
+  ;; acosh(1) = 0
+  (assert-eql 0f0 (acosh 1f0))
+  ;; acosh(1.5) = log((sqrt(5)+3)/2, case 1 < x < 2
+  (assert-eql (log (/ (+ (sqrt 5) 3) 2))
+	      (acosh 1.5f0))
+  ;; acosh(4) = log(sqrt(15)+4), case 2 < x < 2^28
+  (assert-eql (log (+ 4 (sqrt 15)))
+	      (acosh 4f0))
+  ;; acosh(2^50), case 2^28 < x
+  (assert-eql 35.350506 (acosh (scale-float 1f0 50)))
+  ;; No overflow for most positive
+  (assert-eql 89.415985
+	      (acosh most-positive-single-float)))
+
 (define-test asinh-basic-tests
     (:tag :fdlibm)
   (assert-eql -0d0 (asinh -0d0))
   (assert-eql 0d0 (asinh 0d0))
   (let ((x (scale-float 1d0 -29))
 	(x0 0d0))
-    ;; asinh(x) = x for x < 2^-28
     (assert-eql x (asinh x))
     (assert-eql (- x) (asinh (- x))))
   (let ((x (scale-float 1d0 -28)))
@@ -502,6 +526,28 @@
     (assert-eql #-core-math -710.4758600739439d0
 		#+core-math -710.475860073944d0
 		(asinh (- x)))))
+
+(define-test asinhf-basic-tests
+    (:tag :fdlibm)
+  (assert-eql -0f0 (asinh -0f0))
+  (assert-eql 0f0 (asinh 0f0))
+  ;; asinh(x) = x for small x.
+  ;;
+  ;; From the Taylor series asinh(x) = x - x^2/6 +... =
+  ;; x*(1-x^2/6+...).  Thus if x is small enough so that 1-x^2/6 is
+  ;; 1, asinh(x) = x.  Thus if x^2/6 <
+  ;; single-float-negative-epsilon, we have the desired value.  This
+  ;; is approximately 4.22e-4 and (scale-float 1f0 -12) is less than that.
+  (let ((x (scale-float 1f0 -12)))
+    ;; asinh(x) = x for x < 2^-12
+    (assert-eql x (asinh x))
+    (assert-eql (- x) (asinh (- x))))
+  (let ((x most-positive-single-float))
+    ;; No overflow for most-positive-double-float
+    (assert-eql 89.415985
+		(asinh x))
+    (assert-eql -89.415985
+		(asinh (- x)))))
   
 (define-test atanh-basic-tests
     (:tag :fdlibm)
@@ -525,6 +571,35 @@
     ;; There's no guarantee that atanh(3/4) = log(7)2 in floating
     ;; point, but it's true in this case with fdlibm
     (assert-eql (/ (log 7d0) 2) (atanh x))))
+
+(define-test atanhf-basic-tests
+    (:tag :fdlibm)
+  (assert-eql +0f0 (atanh +0f0))
+  (assert-eql -0f0 (atanh -0f0))
+  ;; atanh(x) = x, |x| < 2^-28
+  ;;
+  ;; atanh(x) = x + x^3/3 + x^5/5 + ...
+  ;;          = x * (1 + x^2/3 + ...)
+  ;;
+  ;; So if 1 + x^2/3 = 1, atanh(x) = x, roughly.  This happens when
+  ;; x^2/3 < single-float-epsilon or x < 4.22e-4.
+  (let ((x (scale-float 1f0 -12)))
+    (assert-eql x (atanh x))
+    (assert-eql (- x) (atanh (- x))))
+  ;; atanh(0.25) = log(5/3)/2, |x| < 0.5
+  ;; There's no guarantee that atanh(1/4) = log(5/3)2 in floating
+  ;; point, but it's true in this case with fdlibm)
+  (let ((x 0.25f0)
+	(y (/ (log 5/3) 2)))
+    (assert-eql y (atanh x))
+    (assert-eql (- y) (atanh (- x))))
+  ;; atanh(0.75) = log(7)/2, 0.5 < |x| < 1
+  ;; There's no guarantee that atanh(3/4) = log(7)2 in floating
+  ;; point, but it's true in this case with fdlibm
+  (let ((x 0.75f0)
+	(y (/ (log 7) 2)))
+    (assert-eql y (atanh x))
+    (assert-eql (- y) (atanh (- x)))))
 
 (define-test cosh-basic-tests
     (:tag :fdlibm)
@@ -559,6 +634,33 @@
     (assert-eql #+core-math 1.7976931348621744d308
 		#-core-math 1.7976931348621746d308
 		(cosh (- x)))))
+
+(define-test coshf-basic-tests
+    (:tag :fdlibm)
+  ;; cosh(x) = 1 + x^2/2 + x^4/24 + ...
+  ;;
+  ;; So if x^2/2 < single-float-epsilon, cosh(x) = 1.  This happens
+  ;; when x < sqrt(2*eps) or 3.45e-4.  2^-12 is less than that.
+  (let ((x (scale-float 1f0 -12)))
+    (assert-eql 1f0 (cosh x) x)
+    (assert-eql 1f0 (cosh (- x)) x))
+  ;; cosh(log(2)/4) = (sqrt(2) + 1)/2^(5/4), case |x| < log(2)/2
+  (let ((x (/ (log 2f0) 4))
+	(y 1.0150517))
+    ;; This depends on (/ (log 2d0) 4) producing the value we really
+    ;; want as the arg.
+    (assert-eql y (cosh x) x)
+    (assert-eql y (cosh (- x)) x))
+  ;; cosh(10*log(2)) = 1048577/2048, case log(2)/2 < |x| < 22
+  (let ((x (* 10 (log 2f0)))
+	(y (float 1048577/2048 1f0)))
+    (assert-eql y (cosh x) x)
+    (assert-eql y (cosh (- x)) x))
+  ;; cosh(710.4758600739439), case log(maxdouble) <= |x| <= overflowthreshold
+  (let ((x 89.415985))
+    (assert-eql 3.4028196e38 (cosh x) x)
+    (assert-eql 3.4028196e38
+		(cosh (- x)) x)))
 
 (define-test exp-basic-tests
     (:tag :fdlibm)
