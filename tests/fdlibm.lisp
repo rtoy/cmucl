@@ -184,7 +184,7 @@
   (let ((x (%float 22.1d0)))
     (ext:with-float-traps-enabled (:inexact)
 	;; This must throw an inexact exception for non-zero x even
-	;; though the result is exactly 1.
+	;; though the result is exactly +/- 1.
 	(assert-error 'floating-point-inexact
 		      (%fun x))
 	(assert-error 'floating-point-inexact
@@ -781,7 +781,7 @@
 	(assert-eql (%float 1) (%fun x0)))
     (ext:with-float-traps-enabled (:inexact)
 	;; This must throw an inexact exception for non-zero x even
-	;; though the result is exactly x.
+	;; though the result is exactly 1.
 	(assert-error 'floating-point-inexact
 		      (%fun x)))))
 

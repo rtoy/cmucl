@@ -22,8 +22,8 @@ MIN_VER = -mmacosx-version-min=10.6
 
 # clang needs -ftrapping-math and gcc needs -frounding-math so that
 # flag-raising idioms like 1.0-tiny aren't constant-folded away and
-# guarded pokes aren't speculated above their guards.
-# Both clang and gcc recognize these, so always include both flags.
+# conditionally executed flag-raising operations aren't hoisted out
+# of their conditionals (gcc already defaults to -ftrapping-math).
 CFLAGS += -ftrapping-math -frounding-math
 CFLAGS += $(COPT)
 CPPFLAGS += -DDARWIN $(MIN_VER) -m32
