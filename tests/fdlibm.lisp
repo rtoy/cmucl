@@ -769,8 +769,10 @@
 		(%fun +infinity+))
   (assert-error 'floating-point-invalid-operation
 		(%fun +negative-infinity+))
-  ;; cos(nan) is NaN
+  ;; cos(nan) is NaN, but cos(sNaN) signals an error.
   (assert-true (ext:float-nan-p (%fun +qnan+)))
+  (assert-error 'floating-point-invalid-operation
+		(%fun +snan+))
   
   ;; cos(x) = 1 for |x| < 2^-27.  Signal inexact unless x = 0
   (let ((x (scale-float (%float 1) -28))
@@ -792,8 +794,10 @@
 		(%fun +infinity+))
   (assert-error 'floating-point-invalid-operation
 		(%fun +negative-infinity+))
-  ;; sin(nan) is NaN
+  ;; sin(nan) is NaN, but sin(sNaN) signals an error.
   (assert-true (ext:float-nan-p (%fun +qnan+)))
+  (assert-error 'floating-point-invalid-operation
+		(%fun +snan+))
 
   ;; sin(x) = x for |x| < 2^-27.  Signal inexact unless x = 0
   (let ((x (scale-float (%float 1) -28))
@@ -815,8 +819,10 @@
 		(%fun +infinity+))
   (assert-error 'floating-point-invalid-operation
 		(%fun +negative-infinity+))
-  ;; tan(nan) is NaN
+  ;; tan(nan) is NaN, but tan(sNaN) is an error.
   (assert-true (ext:float-nan-p (%fun +qnan+)))
+  (assert-error 'floating-point-invalid-operation
+		(%fun +snan+))
 
   ;; tan(x) = x for |x| < 2^-28.  Signal inexact unless x = 0
   (let ((x (scale-float (%float 1) -29))
