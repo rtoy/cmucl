@@ -69,8 +69,10 @@
 (eval-when (compile load eval)
 
 (defun handle-reals (function var)
-  `((((foreach fixnum single-float bignum ratio))
-     (,(symbolicate function "F") (coerce ,var 'single-float)))
+  `(((rational)
+     (,(symbolicate "RATIONAL-" (subseq (string function) 1)) ,var))
+    ((single-float)
+     (,(symbolicate function "F") ,var))
     ((double-float)
      (,function ,var))
     #+double-double
@@ -262,6 +264,47 @@
 	 (%%sincos x)
        (declare (ignore ign))
        (values s c)))))
+
+;;; Functions for rational arguments, used by HANDLE-REALS.  RATIONAL-FOO
+;;; returns the single-float value of FOO for a rational argument.  The
+;;; default is to coerce the argument to a single-float, which overflows
+;;; for large rationals.  Replace the default with a better
+;;; implementation as needed.
+(declaim (inline rational-exp rational-sin rational-cos rational-tan
+		 rational-atan rational-sinh rational-cosh rational-tanh))
+
+(defun rational-exp (x)
+  (%expf (coerce x 'single-float)))
+
+(defun rational-sin (x)
+  (%sinf (coerce x 'single-float)))
+
+(defun rational-cos (x)
+  (%cosf (coerce x 'single-float)))
+
+(defun rational-tan (x)
+  (%tanf (coerce x 'single-float)))
+
+(defun rational-atan (x)
+  (%atanf (coerce x 'single-float)))
+
+(defun rational-sinh (x)
+  (%sinhf (coerce x 'single-float)))
+
+(defun rational-cosh (x)
+  (%coshf (coerce x 'single-float)))
+
+(defun rational-tanh (x)
+  (%tanhf (coerce x 'single-float)))
+
+(defun rational-asinh (x)
+  (declare (rational x))
+  ;; A rational too large for a single-float would overflow when
+  ;; coerced.  For such |x|, asinh(x) = sign(x)*log(2*|x|) to well
+  ;; beyond single-float precision, and LOG handles any rational.
+  (if (> (abs x) most-positive-single-float)
+      (* (signum x) (log (* 2 (abs x))))
+      (%asinhf (coerce x 'single-float))))
 
 
 ;;;; Power functions.
@@ -1182,10 +1225,19 @@
   "Return the hyperbolic arc cosine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     ;; acosh is complex if number < 1
-     (if (< number 1)
-	 (complex-acosh number)
-	 (%acoshf (coerce number 'single-float))))
+     ;; acosh is complex if number < 1.  A rational too large for a
+     ;; single-float would overflow when coerced.  For such x,
+     ;; acosh(x) = log(2*x) and acosh(-x) = log(2*x) + i*pi to well
+     ;; beyond single-float precision, and LOG handles any rational.
+     (cond ((> number most-positive-single-float)
+	    (log (* 2 number)))
+	   ((< number most-negative-single-float)
+	    (complex (log (* -2 number))
+		     (coerce pi 'single-float)))
+	   ((< number 1)
+	    (complex-acosh number))
+	   (t
+	    (%acoshf (coerce number 'single-float)))))
     ((single-float)
      (if (< number (coerce 1 '(dispatch-type number)))
 	 (complex-acosh number)
@@ -1206,10 +1258,19 @@
   "Return the hyperbolic arc tangent of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     ;; atanh is complex if |number| > 1
-     (if (or (> number 1) (< number -1))
-	 (complex-atanh number)
-	 (%atanhf (coerce number 'single-float))))
+     ;; atanh is complex if |number| > 1.  A rational too large for a
+     ;; single-float would overflow when coerced.  For such x, the
+     ;; real part is atanh(1/x) = 1/x to well beyond single-float
+     ;; precision.  The imaginary part is -pi/2 for x > 1 and pi/2 for
+     ;; x < -1, as in COMPLEX-ATANH.
+     (cond ((> (abs number) most-positive-single-float)
+	    (complex (coerce (/ number) 'single-float)
+		     (coerce (if (plusp number) (- (/ pi 2)) (/ pi 2))
+			     'single-float)))
+	   ((or (> number 1) (< number -1))
+	    (complex-atanh number))
+	   (t
+	    (%atanhf (coerce number 'single-float)))))
     ((single-float)
      (if (or (> number (coerce 1 '(dispatch-type number)))
 	     (< number (coerce -1 '(dispatch-type number))))

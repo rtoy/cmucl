@@ -792,3 +792,41 @@
       (get-signs (atanh-def #c(2d0 +1d-20)))
     (assert-true (check-signs #'atanh #c(2d0 0d0) tr ti))
     (assert-true (check-signs #'atanh #c(2w0 0w0) tr ti))))
+
+
+(define-test asinh.large-rational
+  "Test asinh for rationals too large for a single-float"
+  (:tag :asinh)
+  (let ((x (expt 2 2000)))
+    (assert-eql 1386.9875 (asinh x))
+    (assert-eql -1386.9875 (asinh (- x))))
+  (let ((x (/ (expt 2 2001) 3)))
+    (assert-eql 1386.582 (asinh x))
+    (assert-eql -1386.582 (asinh (- x))))
+  ;; Each side of the boundary between the float path and the log path.
+  (let ((x (rational most-positive-single-float)))
+    (assert-eql 89.415985 (asinh x))
+    (assert-eql 89.415985 (asinh (1+ x)))))
+
+(define-test acosh.large-rational
+  "Test acosh for rationals too large for a single-float"
+  (:tag :acosh)
+  (let ((x (expt 2 2000)))
+    (assert-eql 1386.9875 (acosh x))
+    (assert-eql #c(1386.9875 3.1415927) (acosh (- x))))
+  (let ((x (/ (expt 2 2001) 3)))
+    (assert-eql 1386.582 (acosh x))
+    (assert-eql #c(1386.582 3.1415927) (acosh (- x)))))
+
+(define-test atanh.large-rational
+  "Test atanh for rationals too large for a single-float"
+  (:tag :atanh)
+  (let ((x (expt 2 2000)))
+    (assert-eql #c(0.0 -1.5707964) (atanh x))
+    (assert-eql #c(-0.0 1.5707964) (atanh (- x))))
+  ;; The real part is 1/x, which is a denormal here.
+  (let ((x (expt 2 130)))
+    (assert-eql (complex (scale-float 1f0 -130) -1.5707964)
+		(atanh x))
+    (assert-eql (complex (scale-float -1f0 -130) 1.5707964)
+		(atanh (- x)))))
