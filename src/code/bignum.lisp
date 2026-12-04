@@ -571,7 +571,9 @@
 
 ;; This might need some tuning
 (declaim (fixnum *karatsuba-classical-cutoff*))
-(defparameter *karatsuba-classical-cutoff* 10
+(defparameter *karatsuba-classical-cutoff*
+  #+(or x86 ppc) 32
+  #-(or x86 ppc) 10
   "When the bignum pieces are smaller than this many words, we use the
 classical multiplication algorithm instead of recursing all the way
 down to individual words.")
@@ -988,24 +990,107 @@ down to individual words.")
 	(apply-correction b len-b a len-a)))
     (%normalize-bignum res len-res)))
 
-(defparameter *min-karatsuba-bits* 512
+(defparameter *min-karatsuba-bits*
+  #+x86 2048
+  #+sparc 640
+  #+ppc 4096
+  #-(or x86 sparc ppc) 512
   "Use Karatsuba if the bignums have at least this many bits")
+
+;;; BIGNUM-DIGIT-RANGE -- Internal.
+;;;
+;;; Return the integer consisting of the digits of the positive bignum X
+;;; from START below END.  END must not exceed the length of X.
+;;;
+(defun bignum-digit-range (x start end)
+  (declare (type bignum-type x)
+	   (type bignum-index start end))
+  ;; One extra digit so that the result is not negative.
+  (let* ((len (1+ (- end start)))
+	 (res (%allocate-bignum len)))
+    (declare (type bignum-index len))
+    (do ((i start (1+ i))
+	 (j 0 (1+ j)))
+	((>= i end))
+      (declare (type bignum-index i j))
+      (setf (%bignum-ref res j) (%bignum-ref x i)))
+    (%normalize-bignum res len)))
+
+;;; ADD-TO-BIGNUM-AT-DIGIT -- Internal.
+;;;
+;;; Add the non-negative integer X, shifted left by START digits, to the
+;;; bignum RESULT in place.  RESULT must be long enough to hold the sum.
+;;;
+(defun add-to-bignum-at-digit (result x start)
+  (declare (type bignum-type result)
+	   (type unsigned-byte x)
+	   (type bignum-index start))
+  (let ((i start)
+	(carry 0))
+    (declare (type bignum-index i)
+	     (type (mod 2) carry))
+    (flet ((add-digit (digit)
+	     (declare (type bignum-element-type digit))
+	     (multiple-value-bind (sum k)
+		 (%add-with-carry (%bignum-ref result i) digit carry)
+	       (declare (type bignum-element-type sum))
+	       (setf (%bignum-ref result i) sum)
+	       (setf carry k)
+	       (incf i))))
+      (if (typep x 'fixnum)
+	  (add-digit x)
+	  (dotimes (j (%bignum-length x))
+	    (add-digit (%bignum-ref x j))))
+      (loop until (zerop carry)
+	    do (add-digit 0)))))
+
+;;; MULTIPLY-UNBALANCED-BIGNUMS -- Internal.
+;;;
+;;; Multiply the positive bignums X and Y by splitting the longer one
+;;; into pieces the length of the shorter one, multiplying each piece by
+;;; the shorter one, and adding the products into the result.  KARATSUBA
+;;; pads both numbers to the length of the longer one, so this is much
+;;; faster than KARATSUBA when the lengths differ.  The result is not
+;;; normalized.
+;;;
+(defun multiply-unbalanced-bignums (x y)
+  (declare (type bignum-type x y))
+  (let ((len-x (ceiling (integer-length x) digit-size))
+	(len-y (ceiling (integer-length y) digit-size)))
+    (declare (type bignum-index len-x len-y))
+    (when (< len-x len-y)
+      (rotatef x y)
+      (rotatef len-x len-y))
+    (let ((result (%allocate-bignum (+ len-x len-y 1))))
+      (loop for start of-type fixnum from 0 below len-x by len-y
+	    do (add-to-bignum-at-digit
+		result
+		(* (bignum-digit-range x start (min len-x (+ start len-y)))
+		   y)
+		start))
+      result)))
 
 (defun multiply-bignums (a b)
   (declare (type bignum-type a b))
   ;; Use either the classical algorithm or the Karatsuba algorithm
-  ;; depending on the size of the numbers.
-  (let* ((len-a (integer-length a))
-	 (len-b (integer-length b))
-	 (min-len (min len-a len-b))
-	 (max-len (max len-a len-b)))
-    ;; If both numbers are short, use the classical algorithm.  If the
-    ;; numbers vary greatly in length, use the classical algorithm.
-    ;; Otherwise use the Karatsuba algorithm.
-    (if (or (<= min-len *min-karatsuba-bits*)
-	    (>= max-len (* 4 min-len)))
-	(classical-multiply-bignums a b)
-	(karatsuba a b))))
+  ;; depending on the size of the shorter number.  If the numbers have
+  ;; different lengths, MULTIPLY-UNBALANCED-BIGNUMS splits the longer
+  ;; one so that each piece can be multiplied with Karatsuba.
+  (let ((len-a (integer-length a))
+	(len-b (integer-length b)))
+    (cond ((<= (min len-a len-b) *min-karatsuba-bits*)
+	   (classical-multiply-bignums a b))
+	  ((= (ceiling len-a digit-size) (ceiling len-b digit-size))
+	   (karatsuba a b))
+	  (t
+	   (let* ((a-plusp (%bignum-0-or-plusp a (%bignum-length a)))
+		  (b-plusp (%bignum-0-or-plusp b (%bignum-length b)))
+		  (result (multiply-unbalanced-bignums
+			   (if a-plusp a (negate-bignum a))
+			   (if b-plusp b (negate-bignum b)))))
+	     (unless (eq a-plusp b-plusp)
+	       (negate-bignum-in-place result))
+	     (%normalize-bignum result (%bignum-length result)))))))
 
 #|
 ;;;; Test code.
