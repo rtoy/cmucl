@@ -160,9 +160,9 @@ lisp_acos(double x)
 double
 lisp_sinh(double x)
 {
-#ifdef FEATURE_CORE_MATH
     MAYBE_SIGNAL_OVERFLOW(x);
 	
+#ifdef FEATURE_CORE_MATH
     return cr_sinh(x);
 #else    
     return sinh(x);
@@ -172,6 +172,8 @@ lisp_sinh(double x)
 double
 lisp_cosh(double x)
 {
+    MAYBE_SIGNAL_OVERFLOW(fabs(x));
+
 #ifdef FEATURE_CORE_MATH
     return cr_cosh(x);
 #else    
@@ -231,24 +233,14 @@ lisp_exp(double x)
     /*
      * For consistency, silently return NaN when x is NaN.  Do not
      * signal an invalid operation, even if invalid operation trap is
-     *  enabled.  This is what fdlibm does, and also what many of the
-     *  other core-math routines do.
+     * enabled.  This is what fdlibm does, and also what many of the
+     * other core-math routines do.
      */
 
     if (isnan(x)) {
 	return x;
     }
     
-    /*
-     * Can't depend on cr_exp to signal underflow.  It seems the
-     * underflow has been constant-folded to zero.  Hence, check for
-     * underflow here and explicitly signal an underflow.  The
-     * constant here is from core-math exp.c.
-     */
-    if (x <= -0x1.74910d52d3052p+9) {
-	return fdlibm_setexception(0.0, FDLIBM_UNDERFLOW);
-    }
-
     return cr_exp(x);
 #else    
     return exp(x);
@@ -379,6 +371,10 @@ float
 lisp_sinf(float x)
 {
 #ifdef FEATURE_CORE_MATH
+    /*
+     * Unlike cr_sin, cr_sinf signals INVALID for infinities so we
+     * don't need to ourselves.
+     */
     return cr_sinf(x);
 #else    
     return sinf(x);
@@ -389,6 +385,10 @@ float
 lisp_cosf(float x)
 {
 #ifdef FEATURE_CORE_MATH
+    /*
+     * Unlike cr_cos, cr_cosf signals INVALID for infinities so we
+     * don't need to ourselves.
+     */
     return cr_cosf(x);
 #else    
     return cosf(x);
@@ -399,6 +399,10 @@ float
 lisp_tanf(float x)
 {
 #ifdef FEATURE_CORE_MATH
+    /*
+     * Unlike cr_tan, cr_tanf signals INVALID for infinities so we
+     * don't need to ourselves.
+     */
     return cr_tanf(x);
 #else    
     return tanf(x);
@@ -448,6 +452,8 @@ lisp_acosf(float x)
 float
 lisp_sinhf(float x)
 {
+    MAYBE_SIGNAL_OVERFLOW(x);
+
 #ifdef FEATURE_CORE_MATH
     return cr_sinhf(x);
 #else    
@@ -458,6 +464,8 @@ lisp_sinhf(float x)
 float
 lisp_coshf(float x)
 {
+    MAYBE_SIGNAL_OVERFLOW(fabsf(x));
+
 #ifdef FEATURE_CORE_MATH
     return cr_coshf(x);
 #else    
@@ -478,16 +486,21 @@ lisp_tanhf(float x)
 float
 lisp_asinhf(float x)
 {
+    MAYBE_SIGNAL_OVERFLOW(x);
+
 #ifdef FEATURE_CORE_MATH
     return cr_asinhf(x);
 #else    
-    return asinhf((double) x);
+    return asinhf(x);
 #endif
 }
 
 float
 lisp_acoshf(float x)
 {
+    MAYBE_SIGNAL_INVALID(x < 1, x);
+    MAYBE_SIGNAL_OVERFLOW(x);
+
 #ifdef FEATURE_CORE_MATH
     return cr_acoshf(x);
 #else    
@@ -573,6 +586,15 @@ lisp_log1pf(float x)
 #ifdef FEATURE_CORE_MATH
     return cr_log1pf(x);
 #else    
+    /*
+     * log1p(-1) should signal overflow, for backward compatibility
+     * with fdlibm, not division-by-zero. If overflow is masked,
+     * return -infinity.
+     */
+    if (x == -1.0) {
+	return fdlibm_setexception(x, FDLIBM_OVERFLOW);
+    }
+
     return log1pf(x);
 #endif
 }
@@ -581,6 +603,13 @@ float
 lisp_expm1f(float x)
 {
 #ifdef FEATURE_CORE_MATH
+    /*
+     * If x is +inf, return +inf, to match what expm1 does.
+     */
+    if (isinf(x) && (x > 0)) {
+	return x;
+    }
+
     return cr_expm1f(x);
 #else    
     return expm1f(x);
