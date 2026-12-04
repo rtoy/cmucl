@@ -1025,6 +1025,18 @@
     (assert-eql x (kernel:%asin x))
     (assert-eql (- x) (kernel:%asin (- x)))))
 
+(define-test %asinf-basic-tests
+    (:tag :fdlibm)
+  (let ((x (scale-float 1f0 -11)))
+    ;; asin(x) = x for |x| < 2^-27
+    ;;
+    ;; asin(x) = x + x^3/6 + ...
+    ;;         = x * (1 + x^2/6 + ...)
+    ;;
+    ;; So asin(x) = x for |x| < 2^-11
+    (assert-eql x (kernel:%asinf x))
+    (assert-eql (- x) (kernel:%asinf (- x)))))
+
 (def-float-exceptions-tests kernel:%cos
     (:tag :fdlibm)
   ;; cos(inf) signals invalid operation
