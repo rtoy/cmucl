@@ -27,7 +27,9 @@ SOFTWARE.
 #include <stdint.h>
 #include <inttypes.h>
 #include <fenv.h> // for fegetround, FE_TONEAREST, FE_DOWNWARD, FE_UPWARD
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -1711,7 +1713,8 @@ set_dd (double *h, double *l, uint64_t c1, uint64_t c0)
     {
       e = __builtin_clzll (c0);
       f = 0x3fe - 64 - e;
-      c0 = c0 << (e+1); // most significant bit shifted out
+      /* most significant bit shifted out; avoid a shift by 64 when c0 == 1 */
+      c0 = (e == 63) ? 0 : c0 << (e+1);
       /* put the upper 52 bits of c0 into h */
       t.u = (f << 52) | (c0 >> 12);
       *h = t.f;
@@ -1721,7 +1724,7 @@ set_dd (double *h, double *l, uint64_t c1, uint64_t c0)
         {
           g = __builtin_clzll (c0);
           c0 = c0 << (g+1);
-          t.u = ((f - 64 - g) << 52) | (c0 >> 12);
+          t.u = ((f - 53 - g) << 52) | (c0 >> 12);
           *l = t.f;
         }
       else

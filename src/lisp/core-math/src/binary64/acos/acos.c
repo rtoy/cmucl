@@ -24,8 +24,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
+/* References:
+   [1] Handbook of Mathematical Functions, Milton Abramowitz and Irene A.
+   Stegun, https://personal.math.ubc.ca/~cbm/aands/abramowitz_and_stegun.pdf
+   [2] IA-64 and Elementary Functions, Peter Markstein, Hewlett-Packard
+   Professional Books, 2000.
+*/
+
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -61,7 +70,9 @@ roundeven_finite (double x)
     union { double f; uint64_t n; } u, v;
     u.f = ix;
     v.f = ix - __builtin_copysign (1.0, x);
-    if (__builtin_ctz (v.n) > __builtin_ctz (u.n))
+    /* Warning: v.n is 0 when x=0.5; while u.n cannot be zero since ix
+       is rounded away from zero. */
+    if (v.n == 0 || __builtin_ctzll (v.n) > __builtin_ctzll (u.n))
       ix = v.f;
   }
 # endif
@@ -80,9 +91,18 @@ static inline double fasttwosum(double x, double y, double *e){
   return s;
 }
 
-static inline double twosum(double xh, double ch, double *l){
-  double s = xh + ch, d = s - xh;
-  *l = (ch - d) + (xh + (d - s));
+/* Reference: Handbook of Floating-Point Arithmetic, Algorithm 4.4.
+   Theorem 4.1 from "On the Robustness of the 2Sum and Fast2Sum Algorithms"
+   by Sylvie Boldo, Stef Graillat and Jean-Michel Muller,
+   ACM Transactions on Mathematical Software, 2017 says:
+   t = (a+b) - s + alpha with |alpha| <= 2^(-p+1) ulp(s) [here p=53] */
+static inline double twosum(double a, double b, double *t){
+  double s = a + b;
+  double a_prime = s - b;
+  double b_prime = s - a_prime;
+  double delta_a = a - a_prime;
+  double delta_b = b - b_prime;
+  *t = delta_a + delta_b;
   return s;
 }
 
@@ -92,12 +112,6 @@ static inline double fastsum(double xh, double xl, double yh, double yl, double 
   return sh;
 }
 
-static inline double fasttwosub(double x, double y, double *e){
-  double s = x - y;
-  *e = (x - s) - y;
-  return s;
-}
-
 static inline double sum(double xh, double xl, double ch, double cl, double *l){
   double sl, sh = twosum(xh,ch, &sl);
   *l = (xl + cl) + sl;
@@ -105,8 +119,8 @@ static inline double sum(double xh, double xl, double ch, double cl, double *l){
 }
 
 static inline double muldd(double xh, double xl, double ch, double cl, double *l){
-  double ahhh = ch*xh;
-  *l = (cl*xh + ch*xl) + __builtin_fma(ch, xh, -ahhh);
+  double ahhh = xh*ch;
+  *l = (xh*cl + xl*ch) + __builtin_fma(xh, ch, -ahhh);
   return ahhh;
 }
 
@@ -127,7 +141,7 @@ double cr_acos (double x){
   // coefficients of a polynomial approximation of asin(x):
   // asin(x) = x*(cc[j][0] + cc[j][1] + t*P(t, cc[j] + 2))
   // where t = x^2 - j/128
-  static const double cc[][8] = {
+  static const double cc[33][8] = {
     {                   1,                      0, 0x1.5555555555555p-3, 0x1.33333333333e4p-4,
      0x1.6db6db6d31f82p-5, 0x1.f1c71f6889397p-6, 0x1.6e874b7045b46p-6, 0x1.1f753132271e2p-6},
     {0x1.0055a27e0d033p+0, -0x1.d9ba10494c062p-54, 0x1.57c00cb5d6c4dp-3, 0x1.37881f5649a75p-4,
@@ -198,7 +212,7 @@ double cr_acos (double x){
 
   b64u64_u ix = {.f = x};
   u64 ax = ix.u<<1;
-  double t,z,zl,jd,f0h,f0l;
+  double t,z,zl,jd,f0h,f0l,eps;
   if(ax>0x7fc0000000000000ull){ // |x|>0.5
     static const double off[][2] = {{0,0}, {0x1.921fb54442d18p+1, 0x1.1a62633145c07p-53}};
     i64 k = ix.u>>63;
@@ -212,22 +226,39 @@ double cr_acos (double x){
 #endif
       return 0./0.; // |x|>1
     }
-    // for x>0.5 we use range reduction for double angle formula
-    // acos(x) = 2*asin((1-x)/2) and for x<-0.5 acos(x) = pi -
-    // 2*asin((1-x)/2)
+    /* For x>0.5 we use range reduction for double angle formula
+       acos(x) = 2*asin(sqrt((1-x)/2)) and for x<-0.5, acos(x) = pi -
+       2*asin(sqrt((1+x)/2)). These formulas are obtained using
+       acos(x) = pi/2 - asin(x) (formula 4.4.2 from [1]),
+       asin(x) = pi/2 - 2*asin(sqrt((1-x)/2)) (formula (14.2.1) from [2]),
+       and asin(-x) = -asin(x). */
     t = 2 - 2*__builtin_fabs(x);
     jd = roundeven_finite(t*0x1p5);
     z = __builtin_copysign(__builtin_sqrt(t), x);
     zl = __builtin_fma(z,z,-t)*((-0.5/t)*z);
     t = 0.25*t - jd*0x1p-7;
+    // fails with 0x1.8bp-52 for x=-0x1.3e827a2cd6d51p-1 (no FMA)
+    eps = __builtin_fabs(z*t)*0x1.8cp-52 + 0x1p-105;
   } else { // |x|<=0.5
     f0h = 0x1.921fb54442d18p+0;
     f0l = 0x1.1a62633145c07p-54;
-    // for |x| <= 0x1.cb3b399d747f2p-55, acos(x) rounds to pi/2 to nearest
-    // this avoids a spurious underflow exception with the code below
-    if(__builtin_expect(ax <= 0x7919676733ae8fe4, 0)) return f0h + f0l;
 
-    // for |x|<=0.5 we use acos(x) = pi/2 - asin(x) so the argument
+    if (__builtin_expect(ax <= 0x7e00000000000000ull, 0)) { // |x| < 2^-15
+      static const double c = -0x1.5555555555555p-3;
+      /* Avoid a spurious underflow for |x| <= x0 := 0x1.cb3b3869747f4p-55;
+         moreover for |x| <= x0 we always have lb=ub, thus the accurate
+         path is never called. */
+      double v = (ax <= 0x791967670d2e8fe8ull) ? 0 : (x * x) * (c * x);
+      double h, w;
+      h = fasttwosum (f0h, -x, &w);
+      double l = v + (w + f0l);
+      static const double eps1 = 0x1.34p-79;
+      double lb = h + (l - eps1), ub = h + (l + eps1);
+      if(__builtin_expect(lb!=ub, 0)) return as_acos_refine(x, lb);
+      return lb;
+    }
+
+    // for 2^-15 <= |x| <= 0.5 we use acos(x) = pi/2 - asin(x) so the argument
     // range for asin is the same for both branches to reuse the lookup
     // tables.
     t = x*x;
@@ -235,7 +266,16 @@ double cr_acos (double x){
     t = __builtin_fma(x,x,-0x1p-7*jd);
     z = -x;
     zl = 0;
+    // eps < 0 for x > 0, but the rounding test is still correct
+    /* for |x| < 2^-4 (case j=0), fails with 0x1.d3p-53 and
+       x=0x1.7cb54339263fbp-12;
+       for 2^-4 <= |x| < 0.5, fails with 0x1.80p-52 and x=-0x1.fda6fee396f8p-2
+       (no FMA, rndz) */
+    eps = (z*t)*0x1.81p-52;
   }
+  /* an exhaustive search was performed in [-1,-2^-4] and [2^-4,1]
+     with and without FMA contraction */
+
   // asin(xh+xl) = (xh + xl)*(cc[j][0] + (cc[j][1] + t*Poly(t, cc[j]+2)))
   // where t = xh^2 - j/128 and j = round(128*xh^2)
   int64_t j = jd;
@@ -244,29 +284,37 @@ double cr_acos (double x){
   double fh = c[0], fl = c[1] + d;
   fh = muldd(z,zl, fh,fl, &fl);
   fh = fastsum(f0h,f0l, fh,fl, &fl);
-  double eps = __builtin_fabs(z*t)*0x1.8bp-52 + 0x1p-105; // all arguments in [-0x1.1a93e5d11dac2p-1, -0x1.1a86cd0e3b2c2p-1] were checked
   double lb = fh + (fl - eps), ub = fh + (fl + eps);
   if(__builtin_expect(lb!=ub, 0)) return as_acos_refine(x, lb);
   return lb;
 }
 
+// phi is the fast path approximation of acos(x)
 __attribute__((noinline,cold))
 static
 double as_acos_refine(double x, double phi){
-  // Consider x as sin(phi) then cos(phi) is ch + cl = sqrt(1-x^2)
+  // Consider x as cos(phi) then sin(phi) is ch + cl = sqrt(1-x^2)
   // Using angle rotation formula bring the argument close to zero
-  // where the asin Taylor expansion works well.
+  // where the asin Taylor expansion works well:
+  // acos(x) = asin(sqrt(1-x^2)) for x > 0
+  // acos(x) = pi+asin(-sqrt(1-x^2)) for x < 0
   double s2 = x*x, dx2 = __builtin_fma(x,x,-s2);
-  double c2l, c2h = fasttwosub(1.0,s2,&c2l);
+  // s2+dx2 = x^2
+  double c2l, c2h = fasttwosum(1.0,-s2,&c2l);
   c2l -= dx2;
   c2h = fasttwosum(c2h,c2l,&c2l);
+  // c2h+c2l approximates 1-x^2
 
-  double c2f = __builtin_fma(x,-x,1);
-  double ch = __builtin_sqrt(c2f);
-  double cl = (c2l - __builtin_fma(ch,ch,-c2f))*((0.5/c2f)*ch);
+  double ch = __builtin_sqrt(c2h);
+  /* let eps = ch^2-c2h, then c2h + c2l = ch^2 + c2l - eps,
+     thus sqrt(c2h + c2l) = sqrt(ch^2*(1+(c2l-eps)/ch^2))
+     ~ ch*(1 + (c2l-eps)/ch^2/2) = ch + (c2l-eps)/ch/2 */
+  double cl = (c2l - __builtin_fma(ch,ch,-c2h))*(0.5/ch);
+  // now ch+cl approximates sqrt(1-x^2)
 
-  int64_t jf = roundeven_finite(__builtin_fabs(phi - 0x1.921fb54442d18p+0) * 0x1.45f306dc9c883p+4);
-  // sin(pi/64*j) in the double-double format
+  int jf = roundeven_finite(__builtin_fabs(phi - 0x1.921fb54442d18p+0) * 0x1.45f306dc9c883p+4);
+  // jf = round(|phi-pi/2|*64/pi)
+  // sin(pi/64*j) in the double-double format (smallest term first)
   static const double s[33][2] = {
     {0x0p+0, 0x0p+0}, {-0x1.912bd0d569a9p-61, 0x1.91f65f10dd814p-5},
     {-0x1.e2718d26ed688p-60, 0x1.917a6bc29b42cp-4}, {0x1.13000a89a11ep-58, 0x1.2c8106e8e613ap-3},
@@ -287,35 +335,71 @@ double as_acos_refine(double x, double phi){
     {0x0p+0, 0x1p+0}
   };    
 
+  /* let y = acos(x) and assume y = pi/2 -/+ jf*pi/64 - delta,
+     with |delta| < pi/128,
+     where -/+ means - for x > 0, and + for x < 0:
+     delta = pi/2 -/+ jf*pi/64 - y thus
+     sin(delta) = sin(pi/2 -/+ jf*pi/64 - y)
+                = cos(-/+jf*pi/64 - y)
+                = cos(-/+jf*pi/64)*cos(y) + sin(-/+jf*pi/64)*sin(y)
+                = cos(jf*pi/64)*x -/+ sin(jf*pi/64)*sqrt(1-x^2)
+  */
+
   // 0 <= jf <= 32
   double Ch = s[32-jf][1], Cl = s[32-jf][0], Sh = s[jf][1], Sl = s[jf][0];
+  /* Ch+Cl approximates cos(jf*pi/64), Sh+Sl approximates sin(jf*pi/64)
+     thus sin(delta) = (Ch+Cl)*x -/+ (Sh+Sl)*sqrt(1-x^2)
+                     ~ sgn(x) * [ (Ch+Cl)*|x| - (Sh+Sl)*(ch+cl)] */
 
   double ax = __builtin_fabs(x);
   double dsh = ax - Sh, dsl = -Sl;
   double dch = ch - Ch, dcl = cl - Cl;
+  /* now |x| = Sh+Sl + dsh+dsl, ch+cl = Ch+Cl + dch+dcl
+     thus sin(delta) ~ sgn(x) *
+     [ (Ch+Cl)*(Sh+Sl + dsh+dsl) - (Sh+Sl)*(Ch+Cl + dch+dcl)]
+     ~ sgn(x) * [(Ch+Cl)*(dsh+dsl) - (Sh+Sl)*(dch+dcl)].
+     Since |delta| < pi/128 and y = pi/2 -/+ jf*pi/64 - delta,
+     |dsh|, |dch| < pi/128 < 0.0246 */
 
-  double Sc = __builtin_fma(Sh, dch, 0x1.8p-4) - 0x1.8p-4;
+#define MAGIC 0x1.8p-4
+  /* Remark: we could reduce magic to 0x1.8p-5, then Cs - Sc below would
+     still be exact, but this would add one exceptional case
+     (x=-0x1.52f06359672cdp-2) and save one, thus there is no benefit. */
+  double Sc = __builtin_fma(Sh, dch, MAGIC) - MAGIC;
   double dSc = __builtin_fma(Sh, dch, -Sc);
+  // Sc + dSc approximates Sh*dch, with Sc multiple of 2^-56 and |Sc| < 2^-5
 
-  double Cs = __builtin_fma(Ch, dsh, 0x1.8p-4) - 0x1.8p-4;
+  double Cs = __builtin_fma(Ch, dsh, MAGIC) - MAGIC;
   double dCs = __builtin_fma(Ch, dsh, -Cs);
+  // Cs+dCs approximates Ch*dsh, with Cs multiple of 2^-56 and |Cs| < 2^-5
 
-  double v = Cs - Sc;
+  double v = Cs - Sc; // exact since |Cs - Sc| multiple of 2^-56 and < 2^-4
+  // v approximates Ch*dsh - Sh*dch
   double dv =  (Ch*dsl + Cl*dsh) - (Sh*dcl + Sl*dch) - (dSc - dCs);
+  // v+dv approximates (Ch+Cl)*(dsh+dsl) - (Sh+Sl)*(dch+dcl)
+  // thus approximates by sgn(x) * sin(delta)
   v = fasttwosum(v,dv,&dv);
   double sgn = __builtin_copysign(1.0, x), jt = 32 - jf*sgn;
-  // 0 <= jt <= 64
+  // pi/2 -/+ jf*pi/64 = jt*pi/64 thus y = jt*pi/64 - delta
+  // with 0 <= jt <= 64
   static const double c[][2] = {
     {0x1p+0, -0x1.fc2c76456515bp-108}, {0x1.5555555555555p-3, 0x1.5555555623513p-57},
     {0x1.3333333333333p-4, 0x1.9997e3427441bp-59}, {0x1.6db6db6db6db7p-5, -0x1.cb95ff08658e6p-62},
     {0x1.f1c71c71c6d5bp-6, 0x1.b125bccdcc89ep-60}};
   static const double ct[] = {0x1.6e8ba2ec8cb69p-6, 0x1.1c4ea7a15c997p-6, 0x1.ca8355d39bb67p-7};
+  /* c[0]*x+c[1]*x^3+...+c[4]*x^9+ct[0]*x^11+...+ct[2]*x^15 is a
+     polynomial approximation of asin(x) at x=0 */
   double dv2, v2 = muldd(v,dv, v,dv, &dv2);
   v *= -sgn;
   dv *= -sgn;
   double fl = v2*(ct[0] + v2*(ct[1] + v2*ct[2])), fh = polydd(v2,dv2, 5,c, &fl);
   fh = muldd(v,dv, fh,fl, &fl);
+  // now fh+fl approximates -delta
 
+  /* h+l+s with h=0x1.921fb54442dp-5, l=0x1.8469898cc518p-53,
+     s=-0x1.fc8f8cbb5bf6cp-102 approximates pi/64 with error bounded
+     by 2^-155, thus ph+pl+ps approximates jt*pi/64 with error bounded
+     by 2^-149 */
   double ph = jt * 0x1.921fb54442dp-5, pl = 0x1.8469898cc518p-53*jt, ps = -0x1.fc8f8cbb5bf6cp-102*jt;
   // since 0 <= jt <= 64, ph and pl are exact
   pl = sum(fh,fl, pl,ps, &ps);
@@ -331,13 +415,11 @@ double as_acos_refine(double x, double phi){
   u64 m = ((u64)1<<52)-((u64)1<<e);
   e = (e == 0) ? 64 : e;
   if(__builtin_expect(!((t.u+((u64)1<<(e-1)))&m), 0)){
-    if(x==-0x1.771164bfd1f84p-3 ) return 0x1.c14601daaf657p+0  - 0x1p-54;
-    if(x==-0x1.4510ee8eb4e67p-1 ) return 0x1.211c0e2c2559ep+1  - 0x1p-53;
-    if(x==-0x1.011c543f23a17p-2 ) return 0x1.d318c90d9e8b7p+0  - 0x1p-54;
     if(x== 0x1.ffffffffffdc0p-1 ) return 0x1.8000000000024p-22 + 0x1p-76;
     if(x== 0x1.53ea6c7255e88p-4 ) return 0x1.7cdacb6bbe707p+0  + 0x1p-54;
     if(x== 0x1.fd737be914578p-11) return 0x1.91e006d41d8d8p+0  + 0x1.8p-53;
     if(x== 0x1.fffffffffff70p-1 ) return 0x1.8000000000009p-23 + 0x1p-77;
+    if(x== 0x1.390e6939cd1a6p-5 ) return 0x1.8856a5d3296a4p+0  - 0x1p-109;
     b64u64_u w = {.f = ps};
     if((w.u^t.u)>>63)
       t.u--;

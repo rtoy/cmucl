@@ -24,7 +24,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -298,7 +300,7 @@ double cr_atanh(double x){
   int i1 = j>>5, i2 = j&0x1f;
   double r = (0.5*r1[i1])*r2[i2], dx = __builtin_fma(r, t.f, -0.5), dx2 = dx*dx, rx = r*t.f, dxl = __builtin_fma(r,t.f,-rx);
   double f = dx2*((c[0] + dx*c[1]) + dx2*(c[2] + dx*c[3] + dx2*c[4]));
-  const double l2h = 0x1.62e42fefa3ap-2, l2l = -0x1.0ca86c3898dp-50;
+  static const double l2h = 0x1.62e42fefa3ap-2, l2l = -0x1.0ca86c3898dp-50;
   double lh = (l1[i1][1] + l2[i2][1]) + l2h*ed, ll;
   lh = fasttwosum(lh,rx-0.5,&ll);
   ll += l2l*ed + (l1[i1][0] + l2[i2][0]) + dxl + 0.5*tl/th;
@@ -436,7 +438,7 @@ static double as_atanh_refine(double x, double zh, double zl, double a){
   b64u64_u v = {.f = a - ed + 0x1.00008p+0};
   u64 i = (v.u - ((u64)0x3ff<<52))>>(52-16);
   int i1 = i>>12, i2 = (i>>8)&0xf, i3 = (i>>4)&0xf, i4 = i&0xf;
-  const double l20 = 0x1.62e42fefa3ap-2, l21 = -0x1.0ca86c3898dp-50, l22 = 0x1.f97b57a079ap-104;
+  static const double l20 = 0x1.62e42fefa3ap-2, l21 = -0x1.0ca86c3898dp-50, l22 = 0x1.f97b57a079ap-104;
   double el2 = l22*ed, el1 = l21*ed, el0 = l20*ed;
   double L[3];
   L[0] = LL[0][i1][0] + LL[1][i2][0] + (LL[2][i3][0] + LL[3][i4][0]) + el0;
@@ -458,12 +460,16 @@ static double as_atanh_refine(double x, double zh, double zl, double a){
   sh = adddd(sh, sl, L[1], L[2], &sl);
   double v2, v0 = fasttwosum(L[0], sh, &v2), v1 = fasttwosum(v2, sl, &v2);
   t.f = v1;
-  if(__builtin_expect(!(t.u&(~(uint64_t)0>>12)), 0)){
-    b64u64_u w = {.f = v2};
-    if((w.u^t.u)>>63)
-      t.u--;
-    else
-      t.u++;
+  if(__builtin_expect(!(t.u&(~(uint64_t)0>>12)), 0)){ // is v1 a power of 2?
+    /* we enter here only for 5 values up to sign:
+     * 0x1.110e96a6c2d96p-2: 49 identical bits after round bit
+     * 0x1.2dbb7b1c91363p-2: 50 identical bits after round bit
+     * 0x1.c493dc899e4a5p-2: 50 identical bits after round bit (only with FMA)
+     * 0x1.dc3fe1b524821p-2: 49 identical bits after round bit (only without FMA)
+     * 0x1.64279e7c7064bp-1: 50 identical bits after round bit (only without FMA)
+     In all cases v1 and v2 are of same sign, thus we add sign(v1)*ulp(v1) to v1.
+     */
+    t.u++;
     v1 = t.f;
   }
   b64u64_u t0 = {.f = v0};

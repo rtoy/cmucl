@@ -215,7 +215,6 @@ rshift (tint_t *a, const tint_t *b, int k)
   }
   else
     a->_h = a->_l = 0;
-  // printf ("exit rshift a="); print_tint (a);
 }
 
 // shift left by k bits (only deal with the significand)

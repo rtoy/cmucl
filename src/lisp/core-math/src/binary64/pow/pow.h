@@ -29,8 +29,7 @@ SOFTWARE.
 #define CR_POW_H
 
 #include <stdint.h>
-
-#include <math.h>
+#include <math.h> // needed for NAN and INFINITY
 #include <errno.h>
 
 /*
@@ -84,7 +83,9 @@ roundeven_finite (double x)
     union { double f; uint64_t n; } u, v;
     u.f = ix;
     v.f = ix - __builtin_copysign (1.0, x);
-    if (__builtin_ctz (v.n) > __builtin_ctz (u.n))
+    /* Warning: v.n is 0 when x=0.5; while u.n cannot be zero since ix
+       is rounded away from zero. */
+    if (v.n == 0 || __builtin_ctzll (v.n) > __builtin_ctzll (u.n))
       ix = v.f;
   }
 # endif
@@ -270,7 +271,10 @@ static inline double dint_tod_subnormal(dint64_t *a, int exact) {
     }
     break;
   case FE_DOWNWARD:
+    // if ex=12 there is no underflow when hi rounds to 2^52 and rb=1
     hi += a->sgn & (sb | rb);
+    if (ex == 12 && (hi >> 52) && rb)
+      underflow = 0;
     break;
   case FE_UPWARD:
     // if ex=12 there is no underflow when hi rounds to 2^52 and rb=1
@@ -305,7 +309,7 @@ static inline double dint_tod(dint64_t *a, int exact) {
   if (__builtin_expect (a->ex < -1022, 0))
     return dint_tod_subnormal (a, exact);
 
-  // r is the significant in [1,2)
+  // r is the significand in [1,2)
   f64_u r = {.u = (a->hi >> 11) | (0x3ffll << 52)};
 
   // round r
@@ -394,11 +398,12 @@ static inline int64_t qint_toi(const qint64_t *a) {
   return a->sgn ? -r : r;
 }
 
+// assume a->ex > -1075
 static inline void subnormalize_qint(qint64_t *a) {
   if (a->ex > -1023)
     return;
 
-  uint64_t ex = -(1011 + a->ex);
+  uint64_t ex = -(1011 + a->ex); // 12 <= ex < 64
 
   uint64_t hi = a->hh >> ex;
   uint64_t md = (a->hh >> (ex - 1)) & 0x1;
@@ -427,8 +432,35 @@ static inline void subnormalize_qint(qint64_t *a) {
   }
 }
 
-// Convert a dint64_t value to a double
+// Convert a qint64_t value to a double
 static inline double qint_tod(qint64_t *a) {
+  // first check case a->ex == -1075
+  if (a->ex == -1075) {
+    // code adapted from dint_tod_subnormal()
+    uint64_t ex = -(1011 + a->ex);
+    // in all cases we have underflow
+    feraiseexcept (FE_UNDERFLOW); // raise underflow
+#ifdef CORE_MATH_SUPPORT_ERRNO
+    errno = ERANGE; // underflow
+#endif
+    switch (fegetround()) {
+    case FE_TONEAREST: {
+      uint64_t rb, sb;
+      rb = (a->hh >> 63);        // only used when ex=64
+      sb = (a->hh << 1) || a->hl || a->lh || a->ll; ; // idem
+      double ret = (ex > 64 || rb == 0 || sb == 0) ? +0.0 : 0x1p-1074;
+      return (a->sgn) ? -ret : ret;
+    }
+    case FE_DOWNWARD:
+      return (a->sgn) ? -0x1p-1074 : +0.0;
+    case FE_UPWARD:
+      return (!a->sgn) ? 0x1p-1074 : -0.0;
+    case FE_TOWARDZERO:
+      return (a->sgn) ? -0.0 : +0.0;
+    }
+  }
+
+  // now a->ex > -1075
   subnormalize_qint(a);
 
   f64_u r = {.u = (a->hh >> 11) | (0x3ffll << 52)};

@@ -25,7 +25,9 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -181,6 +183,8 @@ double cr_asinh(double x){
     // for |x| < 0x1.7137449123ef7p-26, asinh(x) rounds to x to nearest
     // for |x| < 0x1p-1022 we have underflow but not for 0x1p-1022 (to nearest)
     if(__builtin_expect(u<0x3e57137449123ef7ull, 0)){ // |x| < 0x1.7137449123ef7p-26
+      /* we need to check x=0 separately because fma(-2^-60,-0,-0) yields +0
+         for rounding to nearest */
       if(__builtin_expect(!u, 0)) return x;
       double res = __builtin_fma(-0x1p-60,x,x);
 #ifdef CORE_MATH_SUPPORT_ERRNO
@@ -265,13 +269,13 @@ double cr_asinh(double x){
   int i1 = j>>5, i2 = j&0x1f;
   double r = r1[i1]*r2[i2], dx = __builtin_fma(r, t.f, -1), dx2 = dx*dx;
   double f = dx2*((c[0] + dx*c[1]) + dx2*((c[2] + dx*c[3]) + dx2*c[4]));
-  const double l2h = 0x1.62e42fefa38p-1, l2l = 0x1.ef35793c7673p-45;
+  static const double l2h = 0x1.62e42fefa38p-1, l2l = 0x1.ef35793c7673p-45;
   double lh = l2h*ed + (l1[i1][1] + l2[i2][1]);
   double ll = l2l*ed + l1[i1][0] + l2[i2][0] + al/ah + f;
   ll += dx;
   lh *= __builtin_copysign(1, x);
   ll *= __builtin_copysign(1, x);
-  double eps = 1.63e-19;
+  static const double eps = 1.63e-19;
   // revision 03523e1 fails with eps=0.997*eps, x=0x1.eece8f7802fbp+468 and rndz
   double lb = lh + (ll - eps), ub = lh + (ll + eps);
   if (lb == ub) return lb;
@@ -438,7 +442,7 @@ static double as_asinh_refine(double x, double zh, double zl, double a){
   b64u64_u v = {.f = a - ed + 0x1.00008p+0};
   u64 i = (v.u - ((u64)0x3ff<<52))>>(52-16);
   int i1 = (i>>12)&0x1f, i2 = (i>>8)&0xf, i3 = (i>>4)&0xf, i4 = i&0xf;
-  const double l20 = 0x1.62e42fefa38p-2, l21 = 0x1.ef35793c768p-46, l22 = -0x1.9ff0342542fc3p-91;
+  static const double l20 = 0x1.62e42fefa38p-2, l21 = 0x1.ef35793c768p-46, l22 = -0x1.9ff0342542fc3p-91;
   double el2 = l22*ed, el1 = l21*ed, el0 = l20*ed;
   double L[3];
   L[0] = LL[0][i1][0] + LL[1][i2][0] + (LL[2][i3][0] + LL[3][i4][0]);

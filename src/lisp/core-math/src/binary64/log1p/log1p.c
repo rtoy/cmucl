@@ -1,6 +1,6 @@
 /* Correctly rounded log(1+x) for binary64 values.
 
-Copyright (c) 2024-2025 Alexei Sibidanov.
+Copyright (c) 2024-2026 Alexei Sibidanov <sibid@uvic.ca>.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -25,7 +25,9 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -61,7 +63,9 @@ roundeven_finite (double x)
     union { double f; uint64_t n; } u, v;
     u.f = ix;
     v.f = ix - __builtin_copysign (1.0, x);
-    if (__builtin_ctz (v.n) > __builtin_ctz (u.n))
+    /* Warning: v.n is 0 when x=0.5; while u.n cannot be zero since ix
+       is rounded away from zero. */
+    if (v.n == 0 || __builtin_ctzll (v.n) > __builtin_ctzll (u.n))
       ix = v.f;
   }
 # endif
@@ -306,7 +310,7 @@ double cr_log1p(double x){
     double x2 = x*x;
     if(__builtin_expect(ax<0x7e60000000000000ull, 1)){ // |x| < 0x1p-12
       ln1 = x;
-      eps = 0x1.6p-64*x;
+      eps = 0x1.ap-64*x;
       if(__builtin_expect(ax<0x7d43360000000000ull, 1)){ // |x| < 0x1.19bp-21
 	static const double c[] = {-0x1.00000000001d1p-1, 0x1.55555555558f7p-2};
 	ln0 = x2*(c[0] + x*c[1]);
@@ -326,7 +330,7 @@ double cr_log1p(double x){
       double f = ((c[0]+x*c[1])+x2*(c[2]+x*c[3])) +
 	x4*(((c[4]+x*c[5])+x2*(c[6]+x*c[7])) + x4*((c[8]+x*c[9])+x2*(c[10]+x*c[11])));
       ln0 += x3*f;
-      eps = x3*0x1.94p-52;
+      eps = x3*0x1.b6p-52;
     }
   } else { // |x| >= 0.0625
     static const double c[] = {
@@ -429,10 +433,11 @@ static double __attribute__((noinline)) as_log1p_refine(double x, double a){
     i64 j = roundeven_finite(a*0x1.71547652b82fep+16);
     i64 i = j + 34952;
     int j1 = (i>>12)&0xf, j2 = (i>>8)&0xf, j3 = (i>>4)&0xf, j4 = i&0xf, je = i>>16;
-    double L[3];
-    L[0] = (ln[0][j1][0] + ln[1][j2][0]) + (ln[2][j3][0] + ln[3][j4][0]);
-    L[1] = (ln[0][j1][1] + ln[1][j2][1]) + (ln[2][j3][1] + ln[3][j4][1]);
-    L[2] = (ln[0][j1][2] + ln[1][j2][2]) + (ln[2][j3][2] + ln[3][j4][2]);
+    double L[3] = {
+      (ln[0][j1][0] + ln[1][j2][0]) + (ln[2][j3][0] + ln[3][j4][0]),
+      (ln[0][j1][1] + ln[1][j2][1]) + (ln[2][j3][1] + ln[3][j4][1]),
+      (ln[0][j1][2] + ln[1][j2][2]) + (ln[2][j3][2] + ln[3][j4][2])
+    };
 
     b64u64_u t, dt;
     if((i64)ix.u<0x4690000000000000ll && ix.u<0xbfe0000000000000ull ){

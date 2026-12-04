@@ -32,7 +32,9 @@ SOFTWARE. */
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -51,9 +53,25 @@ static inline double fasttwosum(double x, double y, double *e){
   return s;
 }
 
+/* Reference: Handbook of Floating-Point Arithmetic, Algorithm 4.4.
+   Theorem 4.1 from "On the Robustness of the 2Sum and Fast2Sum Algorithms"
+   by Sylvie Boldo, Stef Graillat and Jean-Michel Muller,
+   ACM Transactions on Mathematical Software, 2017 says:
+   t = (a+b) - s + alpha with |alpha| <= 2^(-p+1) ulp(s) [here p=53] */
+static inline double twosum(double a, double b, double *t){
+  double s = a + b;
+  double a_prime = s - b;
+  double b_prime = s - a_prime;
+  double delta_a = a - a_prime;
+  double delta_b = b - b_prime;
+  *t = delta_a + delta_b;
+  return s;
+}
+
+// this function returns twosum(xh,ch) + (xl + cl)
 static inline double adddd(double xh, double xl, double ch, double cl, double *l) {
-  double s = xh + ch, d = s - xh;
-  *l = ((ch - d) + (xh + (d - s))) + (xl + cl);
+  double s = twosum (xh, ch, l);
+  *l += xl + cl;
   return s;
 }
 
@@ -78,10 +96,11 @@ static inline double mulddd(double xh, double xl, double ch, double *l){
 
 static inline double polydd(double xh, double xl, int n, const double c[][2], double *l){
   int i = n-1;
-  double ch = c[i][0] + *l, cl = ((c[i][0] - ch) + *l) + c[i][1];
+  double cl, ch = fasttwosum (c[i][0], *l, &cl);
+  cl += c[i][1];
   while(--i>=0){
     ch = muldd_acc(xh, xl, ch, cl, &cl);
-    double th = ch + c[i][0], tl = (c[i][0] - th) + ch;
+    double tl, th = fasttwosum (c[i][0], ch, &tl);
     ch = th;
     cl += tl + c[i][1];
   }
@@ -111,6 +130,7 @@ static double __attribute__((noinline)) as_acosh_one(double x, double sh, double
   return y0 + y1;
 }
 
+// coefficient of a linear piece-wise approximation of log2(x) in [1,2] range with an error ~< 5.8e-4
 static const struct {ushort c0; short c1;} B[] = {
   {301, 27565}, {7189, 24786}, {13383, 22167}, {18923, 19696}, {23845, 17361}, {28184, 15150},
   {31969, 13054}, {35231, 11064}, {37996, 9173}, {40288, 7372}, {42129, 5657}, {43542, 4020},
@@ -118,6 +138,7 @@ static const struct {ushort c0; short c1;} B[] = {
   {42929, -5622}, {41522, -6786}, {39825, -7905}, {37848, -8982}, {35602, -10020}, {33097, -11020},
   {30341, -11985}, {27345, -12916}, {24115, -13816}, {20661, -14685}, {16989, -15526}, {13107, -16339},
   {9022, -17126}, {4740, -17889}};
+// 20-bit approximation of 2^(-i/32)
 static const double r1[] =
   {0x1p+0, 0x1.f5076p-1, 0x1.ea4bp-1, 0x1.dfc98p-1, 0x1.d5818p-1,
    0x1.cb72p-1, 0x1.c199cp-1, 0x1.b7f76p-1, 0x1.ae8ap-1,
@@ -127,6 +148,7 @@ static const double r1[] =
    0x1.44e08p-1, 0x1.3dea6p-1, 0x1.371a8p-1, 0x1.306fep-1,
    0x1.29e9ep-1, 0x1.2387ap-1, 0x1.1d488p-1, 0x1.172b8p-1,
    0x1.11302p-1, 0x1.0b558p-1, 0x1.059bp-1, 0x1p-1};
+// 20-bit approximation of 2^(-i/1024)
 static const double r2[] =
   {0x1p+0, 0x1.ffa74p-1, 0x1.ff4eap-1, 0x1.fef62p-1, 0x1.fe9dap-1,
    0x1.fe452p-1, 0x1.fdeccp-1, 0x1.fd946p-1, 0x1.fd3c2p-1,
@@ -136,6 +158,7 @@ static const double r2[] =
    0x1.f8c6p-1, 0x1.f86e8p-1, 0x1.f8172p-1, 0x1.f7bfep-1,
    0x1.f768ap-1, 0x1.f7116p-1, 0x1.f6ba4p-1, 0x1.f6632p-1,
    0x1.f60c2p-1, 0x1.f5b52p-1, 0x1.f55e4p-1, 0x1.f5076p-1};
+// natural logarithm of 1/r1[i]
 static const double l1[][2] = {
   {0x0p+0, 0x0p+0}, {-0x1.269e2038315b3p-46, 0x1.62e4eacd4p-6},
   {-0x1.3f2558bddfc47p-45, 0x1.62e3ce7218p-5}, {0x1.07ea13c34efb5p-45, 0x1.0a2ab6d3ecp-4},
@@ -154,6 +177,7 @@ static const double l1[][2] = {
   {-0x1.a0233728405c5p-45, 0x1.3687b0e0b28p-1}, {-0x1.4dbdda10d2bf1p-45, 0x1.419ec5d3f68p-1},
   {0x1.f7d0a25d154f2p-44, 0x1.4cb5f9fc02p-1}, {0x1.15ede4d803b18p-44, 0x1.57cd28421a8p-1},
   {0x1.ef35793c7673p-45, 0x1.62e42fefa38p-1}};
+// natural logarithm of 1/r2[i]
 static const double l2[][2] = {
   {0x0p+0, 0x0p+0}, {0x1.5abdac3638e99p-44, 0x1.631ec81ep-11},
   {-0x1.16b8be9bbe239p-45, 0x1.62fd8127p-10}, {-0x1.364c6315542ebp-44, 0x1.0a2520508p-9},
@@ -172,6 +196,8 @@ static const double l2[][2] = {
   {0x1.68256e4329bdbp-44, 0x1.3688a1a8dp-6}, {0x1.7e9741da248c3p-44, 0x1.419edc7bap-6},
   {0x1.e330dccce602bp-45, 0x1.4cb7034fap-6}, {0x1.2f32b5d18eefbp-49, 0x1.57cd01187p-6},
   {-0x1.269e2038315b3p-46, 0x1.62e4eacd4p-6}};
+/* x+c[0]*x^2+c[1]*x^3+...+c[4]*x^6 is a degree-6 approximation of log(1+x),
+   with absolute error bounded by 2^-85.878 for |x| < 2^-11.296 */
 static const double c[] = {-0x1p-1, 0x1.555555555553p-2, -0x1.fffffffffffap-3, 0x1.99999e33a6366p-3, -0x1.555559ef9525fp-3};
 
 double cr_acosh(double x){
@@ -182,20 +208,23 @@ double cr_acosh(double x){
 #ifdef CORE_MATH_SUPPORT_ERRNO
       errno = EDOM;
 #endif
-      return __builtin_nan("x<1");
+      return 0.0 / 0.0; // return sNaN and raises invalid
   }
 
-  if(__builtin_expect((int64_t)ix.u<=0x3ff0000000000000ll, 0)){
-    if(ix.u==0x3ff0000000000000ull) return 0;
+  if(__builtin_expect((int64_t)ix.u<=0x3ff0000000000000ll, 0)){ // 0 <= x <= 1
+    if(ix.u==0x3ff0000000000000ull) return 0; // x=1
 #ifdef CORE_MATH_SUPPORT_ERRNO
     errno = EDOM;
 #endif
-    return __builtin_nan("x<1");
+    return 0.0 / 0.0; // return sNaN and raises invalid
   }
-  double g;
+  // now x > 1
+  double g, eps;
   int off = 0x3fe;
   b64u64_u t = ix;
-  if(ix.u<0x3ff1e83e425aee63ull){ // 0 <= x < 0x1.1e83e425aee63p+0
+  if(ix.u<0x3ff1e83e425aee63ull){ // 1 < x < 0x1.1e83e425aee63p+0
+    /* this branch was checked exhaustively, with and without FMA
+       contraction */
     double z = x-1;
     double iz = (-0.25)/z, zt = 2*z;
     double sh = __builtin_sqrt(zt), sl = __builtin_fma(sh,sh,-zt)*(sh*iz);
@@ -204,69 +233,83 @@ double cr_acosh(double x){
       -0x1.6e8b8e3e40d58p-11, 0x1.1c4ba825ac4fep-12, -0x1.c9045534e6d9ep-14, 0x1.71fedae26a76bp-15,
       -0x1.f1f4f8cc65342p-17};
     double z2 = z*z, z4 = z2*z2, ds = __builtin_fma(sh*z,(cl[0] + z*(((cl[1] + z*cl[2]) + z2*(cl[3] + z*cl[4])) + z4*((cl[5] + z*cl[6]) + z2*(cl[7] + z*cl[8])))), sl);
-    double eps = ds*0x1.fcp-51 - 0x1p-104*sh;
+    /* fails with eps = ds*0x1.ffp-51 - 0x1p-104*sh, x=0x1.00a800422847ap+0
+       and rndz (both with/without FMA contraction) */
+    eps = ds*0x1.00p-50 - 0x1p-104*sh;
     double lb = sh + (ds - eps), ub = sh + (ds + eps);
     if(lb == ub) return lb;
     return as_acosh_one(z, sh, sl);
   } else if(__builtin_expect(ix.u<0x405bf00000000000ull, 1)){
-    /* 0x1.1e83e425aee63p+0 <= x < 0x1.bfp+6: this branch was checked
-       exhaustively (revision 1bd85b8) with/without FMA */
+    /* 0x1.1e83e425aee63p+0 <= x < 111.75: this branch was checked
+       exhaustively with/without FMA contraction */
     off = 0x3ff;
     double x2h = x*x, wh = x2h - 1, wl = __builtin_fma(x,x,-x2h);
     double sh = __builtin_sqrt(wh), ish = 0.5/wh, sl = (wl - __builtin_fma(sh,sh,-wh))*(sh*ish);
     double tl, th = fasttwosum(x, sh, &tl); tl += sl;
     t.f = th;
     g = tl/th;
-  } else if(ix.u<0x4087100000000000ull){ // 0x1.bfp+6 <= x < 0x1.71p+9
-    /* this branch was tested exhaustively (revision 28faf30) with/without FMA */
+    eps = 0x1.81p-63;
+  } else if(ix.u<0x4087100000000000ull){
+    /* 111.75 <= x < 738: this branch was tested exhaustively
+       with/without FMA contraction */
     static const double cl[] = {0x1.5c4b6148816e2p-66, -0x1.000000000005cp-2, -0x1.7fffffebf3e6cp-4, -0x1.aab6691f2bae7p-5};
     double z = 1/(x*x);
     g = cl[0] + z*(cl[1] + z*(cl[2] + z*cl[3]));
-  } else if(ix.u<0x40e0100000000000ull){ // 0x1.71p+9 <= x < 0x1.01p+15
+    eps = 0x1.c3p-63;
+  } else if(ix.u<0x40e0100000000000ull){
+    /* 738 <= x < 32896: this branch was tested exhaustively
+       with/without FMA contraction */
     static const double cl[] = {-0x1.7f77c8429c6c6p-67, -0x1.ffffffffff214p-3, -0x1.8000268641bfep-4};
     double z = 1/(x*x);
     g = cl[0] + z*(cl[1] + z*cl[2]);
-  } else if(ix.u<0x41ea000000000000ull){ // 0x1.01p+15 <= x < 0x1.ap+31
+    eps = 0x1.9ap-63;
+  } else if(ix.u<0x41ea000000000000ull){ // 32896 <= x < 0x1.ap+31
+    /* this branch was tested exhaustively with/without FMA contraction
+       only for 32896 <= x < 2^16. */
     static const double cl[] = {0x1.7a0ed2effdd1p-67, -0x1.000000017d048p-2};
     double z = 1/(x*x);
     g = cl[0] + z*cl[1];
+    eps = 0x1.99p-63;
   } else { // 0x1.ap+31 <= x
     g = 0;
+    eps = 0x1.b2p-63;
   }
   int ex = t.u>>52, e = ex - off;
-  t.u &= ~(u64)0>>12;
-  double ed = e;
-  u64 i = t.u>>(52-5);
-  int64_t d = t.u & (~(u64)0>>17);
+  t.u &= ~(u64)0>>12; // zero out the exponent field
+  double ed = e; // 2*x = (1+t/2^52)*2^ed
+  u64 i = t.u>>(52-5); // upper 5 bits of the significand (without leading 1)
+  int64_t d = t.u & (~(u64)0>>17); // low 47 bits of the significand
   u64 j = (t.u + ((u64)B[i].c0<<33) + ((int64_t)B[i].c1*(d>>16)))>>(52-10);
   t.u |= (u64)0x3ff<<52;
   int i1 = j>>5, i2 = j&0x1f;
   double r = r1[i1]*r2[i2], dx = __builtin_fma(r, t.f, -1), dx2 = dx*dx;
   double f = dx2*((c[0] + dx*c[1]) + dx2*((c[2] + dx*c[3]) + dx2*c[4]));
-  const double l2h = 0x1.62e42fefa38p-1, l2l = 0x1.ef35793c7673p-45;
-  double lh = (l1[i1][1] + l2[i2][1]) + l2h*ed, ll = dx + l2l*ed;
-  ll += g;
-  ll += l1[i1][0] + l2[i2][0];
-  ll += f;
-  double eps = 2.8e-19;
+  /* l2h+l2l is a double-double approximation of log(2), with error less
+     than 2^-102.018, and l2h representable on 42 bits, so that l2h*ed
+     is exact */
+  static const double l2h = 0x1.62e42fefa38p-1, l2l = 0x1.ef35793c7673p-45;
+  double lh = (l1[i1][1] + l2[i2][1]) + l2h*ed;
+  double t1 = (l2l*ed) + (l1[i1][0] + l2[i2][0]);
+  double t2 = f + t1;
+  double t3 = g + t2;
+  double ll = dx + t3;
   double lb = lh + (ll - eps), ub = lh + (ll + eps);
   if(__builtin_expect(lb==ub, 1)) return lb;
+  // 0x1.71547652b82fep+0 approximates 1/log(2)
   return as_acosh_refine(x, 0x1.71547652b82fep+0*lb);
 }
 
 static __attribute__((noinline)) double
 as_acosh_database(double x, double f){
+  // exceptional values sorted by increasing value
   static const double db[][3] = {
     {0x1.5bff041b260fep+0, 0x1.a6031cd5f93bap-1, 0x1p-55},
     {0x1.9efdca62b700ap+0, 0x1.104b648f113a1p+0, 0x1p-54},
-    {0x1.9efdca62b700ap+0, 0x1.104b648f113a1p+0, 0x1p-54},
     {0x1.a5bf3acfde4b2p+0, 0x1.1585720f35cd9p+0, -0x1p-54},
-    {0x1.d888dd2101d93p+1, 0x1.faf8b7a12cf9fp+0, -0x1p-54},
-    {0x1.0151def34c2b8p+5, 0x1.0a7b6e3fed72p+2, 0x1p-52},
     {0x1.45ea160ddc71fp+7, 0x1.725811dcf6782p+2, 0x1p-52},
-    {0x1.13570067acc9fp+9, 0x1.c04672343dccfp+2, -0x1p-52},
     {0x1.2a686e4b567cep+10, 0x1.f1c928e7f1e65p+2, 0x1p-52},
     {0x1.cb62eec26bd78p+15, 0x1.759a2ad4c4d56p+3, 0x1p-51},
+    {0x1.3bf8009648dcp+16, 0x1.7fce95ea5c653p+3, -0x1p-53},
   };
   int a = 0, b = sizeof(db)/sizeof(db[0]) - 1, m = (a + b)/2;
   while (a <= b) { // binary search
@@ -282,24 +325,33 @@ as_acosh_database(double x, double f){
   return f;
 }
 
+// a is an approximation of acosh(x)/log(2)
 static double as_acosh_refine(double x, double a){
+  // for 0 <= i <= 16, t1[i] is a 26-bit approximation of 2^(-i/2^4)
   static const double t1[] = {
     0x1p+0, 0x1.ea4afap-1, 0x1.d5818ep-1, 0x1.c199bep-1, 0x1.ae89f98p-1, 0x1.9c4918p-1,
     0x1.8ace54p-1, 0x1.7a1147p-1, 0x1.6a09e68p-1, 0x1.5ab07ep-1, 0x1.4bfdad8p-1,
     0x1.3dea65p-1, 0x1.306fe08p-1, 0x1.2387a7p-1, 0x1.172b84p-1, 0x1.0b5587p-1, 0x1p-1};
+  // for 0 <= i < 16, t2[i] is a 26-bit approximation of 2^(-i/2^8)
   static const double t2[] = {
     0x1p+0, 0x1.fe9d968p-1, 0x1.fd3c228p-1, 0x1.fbdba38p-1, 0x1.fa7c18p-1, 0x1.f91d8p-1,
     0x1.f7bfdbp-1, 0x1.f663278p-1, 0x1.f507658p-1, 0x1.f3ac948p-1, 0x1.f252b38p-1,
     0x1.f0f9c2p-1, 0x1.efa1bfp-1, 0x1.ee4aaap-1, 0x1.ecf483p-1, 0x1.eb9f488p-1};
+  // for 0 <= i < 16, t3[i] is a 26-bit approximation of 2^(-i/2^12)
   static const double t3[] = {
     0x1p+0, 0x1.ffe9d2p-1, 0x1.ffd3a58p-1, 0x1.ffbd798p-1, 0x1.ffa74e8p-1, 0x1.ff91248p-1,
     0x1.ff7afb8p-1, 0x1.ff64d38p-1, 0x1.ff4eac8p-1, 0x1.ff38868p-1, 0x1.ff22618p-1,
     0x1.ff0c3dp-1, 0x1.fef61ap-1, 0x1.fedff78p-1, 0x1.fec9d68p-1, 0x1.feb3b6p-1};
+  // for 0 <= i < 16, t4[i] is a 26-bit approximation of 2^(-i/2^16)
   static const double t4[] = {
     0x1p+0, 0x1.fffe9dp-1, 0x1.fffd3ap-1, 0x1.fffbd78p-1, 0x1.fffa748p-1, 0x1.fff9118p-1,
     0x1.fff7ae8p-1, 0x1.fff64cp-1, 0x1.fff4e9p-1, 0x1.fff386p-1, 0x1.fff2238p-1,
     0x1.fff0c08p-1, 0x1.ffef5d8p-1, 0x1.ffedfa8p-1, 0x1.ffec98p-1, 0x1.ffeb35p-1};
   static const double LL[4][17][3] = {
+    /* for 0 <= i <= 16, LL[0][i] is a triple-double approximation
+       (h,m,l) of -log(t1[i])/2, where h is a multiple of 2^-40 and |h|<0.347,
+       m is a multiple of 2^-91 and |m| < 2^-41, and |l| < 2^-92
+    */
     {{0x0p+0, 0x0p+0, 0x0p+0},
      {0x1.62e432b24p-6, -0x1.745af34bb54b8p-42, -0x1.17e3ec05cde7p-97},
      {0x1.62e42e4a8p-5, 0x1.111a4eadf312p-44, 0x1.cff3027abb119p-93},
@@ -318,6 +370,10 @@ static double as_acosh_refine(double x, double a){
      {0x1.4cb5ec93f4p-2, 0x1.3d50980ea513p-42, 0x1.67f0ea083b1c4p-93},
      {0x1.62e42fefa4p-2, -0x1.8432a1b0e264p-44, 0x1.803f2f6af40f3p-93},
     },
+    /* for 0 <= i < 16, LL[1][i] is a triple-double approximation
+       (h,m,l) of -log(t2[i])/2 (LL[1][16] is not used), where h is a
+       multiple of 2^-40 and |h| < 0.021, m is a multiple of 2^-91 and
+       |m| < 2^-41, and |l| < 2^-92 */
     {{0x0p+0, 0x0p+0, 0x0p+0},
      {0x1.62e462b4p-10, 0x1.061d003b97318p-42, 0x1.d7faee66a2e1ep-93},
      {0x1.62e44c92p-9, 0x1.95a7bff5e239p-42, -0x1.f7e788a87135p-95},
@@ -334,8 +390,11 @@ static double as_acosh_refine(double x, double a){
      {0x1.2059691e8p-6, -0x1.abcc3412f264p-43, -0x1.fe6e998e48673p-95},
      {0x1.3687a768p-6, -0x1.43901e5c97a9p-42, 0x1.b54cdd52a5d88p-96},
      {0x1.4cb5eb5d8p-6, -0x1.8f106f00f13b8p-42, -0x1.8f793f5fce148p-93},
-     {0x1.62e432b24p-6, -0x1.745af34bb54b8p-42, -0x1.17e3ec05cde7p-97},
     },
+    /* for 0 <= i < 16, LL[2][i] is a triple-double approximation
+       (h,m,l) of -log(t3[i])/2 (LL[2][16] is not used), where h is a
+       multiple of 2^-40 and |h| < 0.002, m is a multiple of 2^-91 and
+       |m| < 2^-41, and |l| < 2^-92 */
     {{0x0p+0, 0x0p+0, 0x0p+0},
      {0x1.62e7bp-14, -0x1.868625640a68p-44, -0x1.34bf0db910f65p-93},
      {0x1.62e35f6p-13, -0x1.2ee3d96b696ap-43, 0x1.a2948cd558655p-94},
@@ -352,8 +411,11 @@ static double as_acosh_refine(double x, double a){
      {0x1.2059a338p-10, -0x1.96422d90df4p-44, -0x1.90800fbbf2ed3p-94},
      {0x1.36879824p-10, 0x1.0f9054001812p-44, 0x1.9567e01e48f9ap-93},
      {0x1.4cb602cp-10, -0x1.0d709a5ec0b5p-43, 0x1.253dfd44635d2p-94},
-     {0x1.62e462b4p-10, 0x1.061d003b97318p-42, 0x1.d7faee66a2e1ep-93},
     },
+    /* for 0 <= i < 16, LL[3][i] is a triple-double approximation
+       (h,m,l) of -log(t4[i])/2 (LL[3][16] is not used), where h is a
+       multiple of 2^-40 and |h| < 0.001, m is a multiple of 2^-91 and
+       |m| < 2^-41, and |l| < 2^-92 */
     {{0x0p+0, 0x0p+0, 0x0p+0},
      {0x1.63007cp-18, -0x1.db0e38e5aaaap-43, 0x1.259a7b94815b9p-93},
      {0x1.6300f6p-17, 0x1.2b1c75580438p-44, 0x1.78cabba01e3e4p-93},
@@ -370,42 +432,58 @@ static double as_acosh_refine(double x, double a){
      {0x1.205d134p-14, -0x1.214a2e893fccp-43, 0x1.548a9500c9822p-93},
      {0x1.3685e28p-14, 0x1.e23588646103p-43, 0x1.2a97b26da2d88p-94},
      {0x1.4cb6c18p-14, 0x1.2b7cfcea9e0d8p-42, -0x1.5095048a6b824p-93},
-     {0x1.62e7bp-14, -0x1.868625640a68p-44, -0x1.34bf0db910f65p-93},
     },
   };
   static const double ch[][2] = {
     {0x1p-1, 0x1.24b67ee516e3bp-111}, {-0x1p-2, -0x1.932ce43199a8dp-110}, {0x1.5555555555555p-3, 0x1.55540c15cf91fp-57},
   };
-  static const double cl[3] = {-0x1p-3, 0x1.9999999a0754fp-4,-0x1.55555555c3157p-4};
+  static const double cl[3] = {-0x1p-3, 0x1.9999999a0754fp-4, -0x1.55555555c3157p-4};
   b64u64_u ix = {.f = x};
   double zh,zl;
-  if(ix.u<0x4190000000000000ull){
+  int huge = 0; // exponent adjustment
+  if(ix.u<0x4190000000000000ull){ // x < 2^26
     double x2h = x*x, x2l = __builtin_fma(x,x,-x2h);
     double wl, wh = x2h - 1;
     wh = fasttwosum(wh,x2l,&wl);
-    double sh = __builtin_sqrt(wh), ish = 0.5/wh, sl = (ish*sh)*(wl - __builtin_fma(sh,sh,-wh));
+    double sh = __builtin_sqrt(wh),
+      sl = (wl - __builtin_fma(sh,sh,-wh)) / (2.0 * sh);
     zh = fasttwosum(x, sh, &zl); zl += sl;
     zh = fasttwosum(zh, zl, &zl);
-  } else if(ix.u<0x4330000000000000ull){
+  } else if(ix.u<0x4330000000000000ull){ // x < 2^52
     zh = 2*x;
     zl = -0.5/x;
-  } else {
+  } else { // x >= 2^52
+    /* we don't set zh = 2*x since this will overflow for x > 2^1023,
+       instead we add 1 to e below with zl == 0 */
     zh = x;
     zl = 0;
+    huge = 1; // to avoid overflow in zh=2*x
   }
+  /* zh+zl is a double-double approximation of x+sqrt(x^2-1),
+     or of (x+sqrt(x^2-1))/2 for x >= 2^52 */
   b64u64_u t = {.f = zh};
-  int ex = t.u>>52, e = ex-0x3ff + (zl==0.0);
+  int ex = t.u>>52, e = ex - 0x3ff + huge; // 0 <= e <= 1024
   t.u &= ~(u64)0>>12;
   t.u |= (u64)0x3ff<<52;
+  // now 1 <= t < 2 and x=sqrt(x^2-1) ~ t*2^e
   double ed = e;
   b64u64_u v = {.f = a - ed + 0x1.00008p+0};
-  u64 i = (v.u - ((u64)0x3ff<<52))>>(52-16);
+  // since a ~ log2(x+sqrt(x^2-1)) and x+sqrt(x^2-1) ~ 2^e*t
+  // we have a ~ e+log2(t) thus a-e ~ log2(t)
+  u64 i = (v.u - ((u64)0x3ff<<52))>>(52-16); // i = floor(2^16*(v-1))
   int i1 = (i>>12)&0x1f, i2 = (i>>8)&0xf, i3 = (i>>4)&0xf, i4 = i&0xf;
-  const double l20 = 0x1.62e42fefa38p-2, l21 = 0x1.ef35793c768p-46, l22 = -0x1.9ff0342542fc3p-91;
+  static const double l20 = 0x1.62e42fefa38p-2, l21 = 0x1.ef35793c768p-46, l22 = -0x1.9ff0342542fc3p-91;
   double el2 = l22*ed, el1 = l21*ed, el0 = l20*ed;
   double L[3];
+  /* since all LL[.][.][0] are multiples of 2^-40, |LL[0][i1][0]| < 0.347,
+     |LL[1][i2][0]| < 0.021, |LL[2][i3][0]| < 0.002, |LL[3][i4][0]| < 0.001,
+     the sum L[0] is exact and less than 0.371 */
   L[0] = LL[0][i1][0] + LL[1][i2][0] + (LL[2][i3][0] + LL[3][i4][0]);
+  /* since all LL[.][.][1] are multiples of 2^-91 and less than 2^-41 in
+     absolute value, the sum L[1] is exact and less than 2^-39 */
   L[1] = LL[0][i1][1] + LL[1][i2][1] + (LL[2][i3][1] + LL[3][i4][1]);
+  /* since all  LL[.][.][2] are less than 2^-92, the sum L[2] is less
+     than 2^-90 */
   L[2] = LL[0][i1][2] + LL[1][i2][2] + (LL[2][i3][2] + LL[3][i4][2]);
   L[0] += el0;
   double t12 = t1[i1]*t2[i2], t34 = t3[i3]*t4[i4];
@@ -415,7 +493,7 @@ static double as_acosh_refine(double x, double a){
   double xl, xh = fasttwosum(dh-1, dl, &xl);
   if(zl != 0.0){
     t.f = zl;
-    t.u -= (int64_t)e<<52;
+    t.u -= (int64_t)e<<52; // divide by 2^e like t was zh/2^e
     xl += th*t.f;
   }
   xh = adddd(xh, xl, sh, sl, &xl);
