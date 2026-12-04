@@ -1016,33 +1016,33 @@ down to individual words.")
       (setf (%bignum-ref res j) (%bignum-ref x i)))
     (%normalize-bignum res len)))
 
-;;; ADD-TO-BIGNUM-AT-DIGIT -- Internal.
+;;; ADD-BIGNUM-DIGITS -- Internal.
 ;;;
-;;; Add the non-negative integer X, shifted left by START digits, to the
-;;; bignum RESULT in place.  RESULT must be long enough to hold the sum.
+;;; Add COUNT digits of the bignum SOURCE, starting at digit
+;;; SOURCE-START, to the bignum RESULT in place, starting at digit START.
+;;; RESULT must be long enough to hold the sum.
 ;;;
-(defun add-to-bignum-at-digit (result x start)
-  (declare (type bignum-type result)
-	   (type unsigned-byte x)
-	   (type bignum-index start))
+(defun add-bignum-digits (result start source source-start count)
+  (declare (type bignum-type result source)
+	   (type bignum-index start source-start count))
   (let ((i start)
 	(carry 0))
     (declare (type bignum-index i)
 	     (type (mod 2) carry))
-    (flet ((add-digit (digit)
-	     (declare (type bignum-element-type digit))
-	     (multiple-value-bind (sum k)
-		 (%add-with-carry (%bignum-ref result i) digit carry)
-	       (declare (type bignum-element-type sum))
+    (dotimes (j count)
+      (multiple-value-bind (sum k)
+	  (%add-with-carry (%bignum-ref result i)
+			   (%bignum-ref source (+ source-start j))
+			   carry)
+	(setf (%bignum-ref result i) sum)
+	(setf carry k)
+	(incf i)))
+    (loop until (zerop carry)
+	  do (multiple-value-bind (sum k)
+		 (%add-with-carry (%bignum-ref result i) 0 carry)
 	       (setf (%bignum-ref result i) sum)
 	       (setf carry k)
-	       (incf i))))
-      (if (typep x 'fixnum)
-	  (add-digit x)
-	  (dotimes (j (%bignum-length x))
-	    (add-digit (%bignum-ref x j))))
-      (loop until (zerop carry)
-	    do (add-digit 0)))))
+	       (incf i)))))
 
 ;;; MULTIPLY-UNBALANCED-BIGNUMS -- Internal.
 ;;;
@@ -1050,8 +1050,13 @@ down to individual words.")
 ;;; into pieces the length of the shorter one, multiplying each piece by
 ;;; the shorter one, and adding the products into the result.  KARATSUBA
 ;;; pads both numbers to the length of the longer one, so this is much
-;;; faster than KARATSUBA when the lengths differ.  The result is not
-;;; normalized.
+;;; faster than KARATSUBA when the lengths differ.
+;;;
+;;; The full-length pieces are multiplied with KARATSUBA-INTERNAL using
+;;; one work area laid out the same way as in KARATSUBA: the shorter
+;;; number is copied once to digit 4N, each piece is copied to digit 3N,
+;;; and the product is left at digit 0.  A shorter last piece is
+;;; multiplied with *.  The result is not normalized.
 ;;;
 (defun multiply-unbalanced-bignums (x y)
   (declare (type bignum-type x y))
@@ -1061,13 +1066,32 @@ down to individual words.")
     (when (< len-x len-y)
       (rotatef x y)
       (rotatef len-x len-y))
-    (let ((result (%allocate-bignum (+ len-x len-y 1))))
+    (let* ((n (do ((power 1 (ash power 1)))
+		  ((>= power len-y) power)
+		(declare (type bignum-index power))))
+	   (u (* 3 n))
+	   (v (* 4 n))
+	   (work (%allocate-bignum (* 5 n)))
+	   (result (%allocate-bignum (+ len-x len-y 1))))
+      (declare (type bignum-index n u v))
+      (dotimes (i len-y)
+	(setf (%bignum-ref work (+ v i)) (%bignum-ref y i)))
       (loop for start of-type fixnum from 0 below len-x by len-y
-	    do (add-to-bignum-at-digit
-		result
-		(* (bignum-digit-range x start (min len-x (+ start len-y)))
-		   y)
-		start))
+	    for end of-type fixnum = (min len-x (+ start len-y))
+	    do (cond ((= (- end start) len-y)
+		      (dotimes (i len-y)
+			(setf (%bignum-ref work (+ u i))
+			      (%bignum-ref x (+ start i))))
+		      (dotimes (i u)
+			(setf (%bignum-ref work i) 0))
+		      (karatsuba-internal u v 0 u len-y work)
+		      (add-bignum-digits result start work 0 (* 2 len-y)))
+		     (t
+		      (let ((prod (* (bignum-digit-range x start end) y)))
+			;; PROD is 0 if the piece is 0.
+			(when (typep prod 'bignum)
+			  (add-bignum-digits result start prod 0
+					     (%bignum-length prod)))))))
       result)))
 
 (defun multiply-bignums (a b)
