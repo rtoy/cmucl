@@ -352,6 +352,66 @@
 (declaim (optimize (speed 3) (safety 0)(ext:inhibit-warnings 3)))
 
 
+;;;; BIGNUM-REPLACE and WITH-BIGNUM-BUFFERS.
+
+(eval-when (compile eval)
+
+;;; BIGNUM-REPLACE -- Internal.
+;;;
+(defmacro bignum-replace (dest src &key (start1 '0) end1 (start2 '0) end2
+			       from-end)
+  (ext:once-only ((n-dest dest)
+		  (n-src src))
+    (let ((n-start1 (gensym))
+	  (n-end1 (gensym))
+	  (n-start2 (gensym))
+	  (n-end2 (gensym))
+	  (i1 (gensym))
+	  (i2 (gensym))
+	  (end1 (or end1 `(%bignum-length ,n-dest)))
+	  (end2 (or end2 `(%bignum-length ,n-src))))
+      (if from-end
+	  `(let ((,n-start1 ,start1)
+		 (,n-start2 ,start2))
+	     (do ((,i1 (1- ,end1) (1- ,i1))
+		  (,i2 (1- ,end2) (1- ,i2)))
+		 ((or (< ,i1 ,n-start1) (< ,i2 ,n-start2)))
+	       (declare (fixnum ,i1 ,i2))
+	       (%bignum-set ,n-dest ,i1
+			    (%bignum-ref ,n-src ,i2))))
+	  `(let ((,n-end1 ,end1)
+		 (,n-end2 ,end2))
+	     (do ((,i1 ,start1 (1+ ,i1))
+		  (,i2 ,start2 (1+ ,i2)))
+		 ((or (>= ,i1 ,n-end1) (>= ,i2 ,n-end2)))
+	       (declare (type bignum-index ,i1 ,i2))
+	       (%bignum-set ,n-dest ,i1
+			    (%bignum-ref ,n-src ,i2))))))))
+
+
+;;; WITH-BIGNUM-BUFFERS  --  Internal.
+;;;
+;;; Could do freelisting someday.
+;;;
+(defmacro with-bignum-buffers (specs &body body)
+  "WITH-BIGNUM-BUFFERS ({(var size [init])}*) Form*"
+  (ext:collect ((binds)
+		(inits))
+    (dolist (spec specs)
+      (let ((name (first spec))
+	    (size (second spec)))
+	(binds `(,name (%allocate-bignum ,size)))
+	(let ((init (third spec)))
+	  (when init
+	    (inits `(bignum-replace ,name ,init))))))
+    `(let* ,(binds)
+       ,@(inits)
+       ,@body)))
+
+) ;EVAL-WHEN
+
+
+
 ;;;; Addition.
 
 (defun add-bignums (a b)
@@ -997,24 +1057,21 @@ down to individual words.")
   #-(or x86 sparc ppc) 512
   "Use Karatsuba if the bignums have at least this many bits")
 
-;;; BIGNUM-DIGIT-RANGE -- Internal.
+;;; COPY-BIGNUM-SUBSEQ -- Internal.
 ;;;
-;;; Return the integer consisting of the digits of the positive bignum X
-;;; from START below END.  END must not exceed the length of X.
+;;; Return a bignum consisting of the digits of the positive bignum X
+;;; from START below END.  END must not exceed the length of X.  The
+;;; result is a bignum even if it would fit in a fixnum.
 ;;;
-(defun bignum-digit-range (x start end)
+(defun copy-bignum-subseq (x start end)
   (declare (type bignum-type x)
 	   (type bignum-index start end))
   ;; One extra digit so that the result is not negative.
   (let* ((len (1+ (- end start)))
 	 (res (%allocate-bignum len)))
     (declare (type bignum-index len))
-    (do ((i start (1+ i))
-	 (j 0 (1+ j)))
-	((>= i end))
-      (declare (type bignum-index i j))
-      (setf (%bignum-ref res j) (%bignum-ref x i)))
-    (%normalize-bignum res len)))
+    (bignum-replace res x :start2 start :end2 end)
+    (%mostly-normalize-bignum res len)))
 
 ;;; ADD-BIGNUM-DIGITS -- Internal.
 ;;;
@@ -1044,7 +1101,7 @@ down to individual words.")
 	       (setf carry k)
 	       (incf i)))))
 
-;;; MULTIPLY-UNBALANCED-BIGNUMS -- Internal.
+;;; KARATSUBA-BY-BLOCKS -- Internal.
 ;;;
 ;;; Multiply the positive bignums X and Y by splitting the longer one
 ;;; into pieces the length of the shorter one, multiplying each piece by
@@ -1056,9 +1113,9 @@ down to individual words.")
 ;;; one work area laid out the same way as in KARATSUBA: the shorter
 ;;; number is copied once to digit 4N, each piece is copied to digit 3N,
 ;;; and the product is left at digit 0.  A shorter last piece is
-;;; multiplied with *.  The result is not normalized.
+;;; multiplied with MULTIPLY-BIGNUMS.  The result is not normalized.
 ;;;
-(defun multiply-unbalanced-bignums (x y)
+(defun karatsuba-by-blocks (x y)
   (declare (type bignum-type x y))
   (let ((len-x (ceiling (integer-length x) digit-size))
 	(len-y (ceiling (integer-length y) digit-size)))
@@ -1066,30 +1123,27 @@ down to individual words.")
     (when (< len-x len-y)
       (rotatef x y)
       (rotatef len-x len-y))
-    (let* ((n (do ((power 1 (ash power 1)))
-		  ((>= power len-y) power)
-		(declare (type bignum-index power))))
+    (let* ((n (ash 1 (integer-length (1- len-y))))
 	   (u (* 3 n))
 	   (v (* 4 n))
-	   (work (%allocate-bignum (* 5 n)))
 	   (result (%allocate-bignum (+ len-x len-y 1))))
       (declare (type bignum-index n u v))
-      (dotimes (i len-y)
-	(setf (%bignum-ref work (+ v i)) (%bignum-ref y i)))
-      (loop for start of-type fixnum from 0 below len-x by len-y
-	    for end of-type fixnum = (min len-x (+ start len-y))
-	    do (cond ((= (- end start) len-y)
-		      (dotimes (i len-y)
-			(setf (%bignum-ref work (+ u i))
-			      (%bignum-ref x (+ start i))))
-		      (dotimes (i u)
-			(setf (%bignum-ref work i) 0))
-		      (karatsuba-internal u v 0 u len-y work)
-		      (add-bignum-digits result start work 0 (* 2 len-y)))
-		     (t
-		      (let ((prod (* (bignum-digit-range x start end) y)))
-			;; PROD is 0 if the piece is 0.
-			(when (typep prod 'bignum)
+      (with-bignum-buffers ((work (* 5 n)))
+	(bignum-replace work y :start1 v :end2 len-y)
+	(loop for start of-type fixnum from 0 below len-x by len-y
+	      for end of-type fixnum = (min len-x (+ start len-y))
+	      do (cond ((= (- end start) len-y)
+			(bignum-replace work x :start1 u :start2 start :end2 end)
+			(dotimes (i u)
+			  (setf (%bignum-ref work i) 0))
+			(karatsuba-internal u v 0 u len-y work)
+			(add-bignum-digits result start work 0 (* 2 len-y)))
+		       (t
+			;; The last piece includes the most significant
+			;; digit of X, so it is not zero, and its product
+			;; with Y is a bignum.
+			(let ((prod (multiply-bignums
+				     (copy-bignum-subseq x start end) y)))
 			  (add-bignum-digits result start prod 0
 					     (%bignum-length prod)))))))
       result)))
@@ -1098,8 +1152,8 @@ down to individual words.")
   (declare (type bignum-type a b))
   ;; Use either the classical algorithm or the Karatsuba algorithm
   ;; depending on the size of the shorter number.  If the numbers have
-  ;; different lengths, MULTIPLY-UNBALANCED-BIGNUMS splits the longer
-  ;; one so that each piece can be multiplied with Karatsuba.
+  ;; different lengths, KARATSUBA-BY-BLOCKS splits the longer one so
+  ;; that each piece can be multiplied with Karatsuba.
   (let ((len-a (integer-length a))
 	(len-b (integer-length b)))
     (cond ((<= (min len-a len-b) *min-karatsuba-bits*)
@@ -1109,7 +1163,7 @@ down to individual words.")
 	  (t
 	   (let* ((a-plusp (%bignum-0-or-plusp a (%bignum-length a)))
 		  (b-plusp (%bignum-0-or-plusp b (%bignum-length b)))
-		  (result (multiply-unbalanced-bignums
+		  (result (karatsuba-by-blocks
 			   (if a-plusp a (negate-bignum a))
 			   (if b-plusp b (negate-bignum b)))))
 	     (unless (eq a-plusp b-plusp)
@@ -1273,66 +1327,6 @@ down to individual words.")
 	    (%bignum-set res 1 high)
 	    (unless (eq a-minusp b-minusp) (negate-bignum-in-place res))
 	    (%normalize-bignum res 2))))))
-
-
-
-;;;; BIGNUM-REPLACE and WITH-BIGNUM-BUFFERS.
-
-(eval-when (compile eval)
-
-;;; BIGNUM-REPLACE -- Internal.
-;;;
-(defmacro bignum-replace (dest src &key (start1 '0) end1 (start2 '0) end2
-			       from-end)
-  (ext:once-only ((n-dest dest)
-		  (n-src src))
-    (let ((n-start1 (gensym))
-	  (n-end1 (gensym))
-	  (n-start2 (gensym))
-	  (n-end2 (gensym))
-	  (i1 (gensym))
-	  (i2 (gensym))
-	  (end1 (or end1 `(%bignum-length ,n-dest)))
-	  (end2 (or end2 `(%bignum-length ,n-src))))
-      (if from-end
-	  `(let ((,n-start1 ,start1)
-		 (,n-start2 ,start2))
-	     (do ((,i1 (1- ,end1) (1- ,i1))
-		  (,i2 (1- ,end2) (1- ,i2)))
-		 ((or (< ,i1 ,n-start1) (< ,i2 ,n-start2)))
-	       (declare (fixnum ,i1 ,i2))
-	       (%bignum-set ,n-dest ,i1
-			    (%bignum-ref ,n-src ,i2))))
-	  `(let ((,n-end1 ,end1)
-		 (,n-end2 ,end2))
-	     (do ((,i1 ,start1 (1+ ,i1))
-		  (,i2 ,start2 (1+ ,i2)))
-		 ((or (>= ,i1 ,n-end1) (>= ,i2 ,n-end2)))
-	       (declare (type bignum-index ,i1 ,i2))
-	       (%bignum-set ,n-dest ,i1
-			    (%bignum-ref ,n-src ,i2))))))))
-
-
-;;; WITH-BIGNUM-BUFFERS  --  Internal.
-;;;
-;;; Could do freelisting someday.
-;;;
-(defmacro with-bignum-buffers (specs &body body)
-  "WITH-BIGNUM-BUFFERS ({(var size [init])}*) Form*"
-  (ext:collect ((binds)
-		(inits))
-    (dolist (spec specs)
-      (let ((name (first spec))
-	    (size (second spec)))
-	(binds `(,name (%allocate-bignum ,size)))
-	(let ((init (third spec)))
-	  (when init
-	    (inits `(bignum-replace ,name ,init))))))
-    `(let* ,(binds)
-       ,@(inits)
-       ,@body)))
-
-) ;EVAL-WHEN
 
 
 

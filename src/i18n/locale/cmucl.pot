@@ -4248,6 +4248,10 @@ msgid ""
 msgstr ""
 
 #: src/code/bignum.lisp
+msgid "WITH-BIGNUM-BUFFERS ({(var size [init])}*) Form*"
+msgstr ""
+
+#: src/code/bignum.lisp
 msgid ""
 "When the bignum pieces are smaller than this many words, we use the\n"
 "classical multiplication algorithm instead of recursing all the way\n"
@@ -4256,10 +4260,6 @@ msgstr ""
 
 #: src/code/bignum.lisp
 msgid "Use Karatsuba if the bignums have at least this many bits"
-msgstr ""
-
-#: src/code/bignum.lisp
-msgid "WITH-BIGNUM-BUFFERS ({(var size [init])}*) Form*"
 msgstr ""
 
 #: src/code/bignum.lisp
