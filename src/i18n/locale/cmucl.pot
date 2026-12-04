@@ -185,9 +185,9 @@ msgid ""
 "  setf."
 msgstr ""
 
-#: src/code/format.lisp src/code/print.lisp src/code/irrat-dd.lisp
-#: src/code/irrat.lisp src/code/float.lisp src/code/numbers.lisp
-#: src/code/kernel.lisp
+#: src/code/format.lisp src/code/print.lisp src/code/ext-code.lisp
+#: src/code/irrat-dd.lisp src/code/irrat.lisp src/code/float.lisp
+#: src/code/numbers.lisp src/code/kernel.lisp
 msgid "Argument ~A is not a ~S: ~S."
 msgstr ""
 
@@ -1225,11 +1225,11 @@ msgid "Array dimensions is not a list, integer or *:~%  ~S"
 msgstr ""
 
 #: src/code/type.lisp
-msgid "Type of characters that aren't base-char's.  None in CMU CL."
+msgid "The set of characters in the STANDARD-CHAR type"
 msgstr ""
 
 #: src/code/type.lisp
-msgid "Type corresponding to the charaters required by the standard."
+msgid "Type of characters that aren't base-char's.  None in CMU CL."
 msgstr ""
 
 #: src/code/type.lisp
@@ -5644,37 +5644,37 @@ msgstr ""
 #: src/code/char.lisp
 msgid ""
 "Returns T if all of its arguments are the same character.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
 msgid ""
 "Returns T if no two of its arguments are the same character.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
 msgid ""
 "Returns T if its arguments are in strictly increasing alphabetic order.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
 msgid ""
 "Returns T if its arguments are in strictly decreasing alphabetic order.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
 msgid ""
 "Returns T if its arguments are in strictly non-decreasing alphabetic order.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
 msgid ""
 "Returns T if its arguments are in strictly non-increasing alphabetic order.\n"
-"   Case is ignored."
+"  Case is ignored."
 msgstr ""
 
 #: src/code/char.lisp
@@ -6031,10 +6031,10 @@ msgstr ""
 #: src/code/extensions.lisp
 msgid ""
 "Creates a temporary file with a name bound to Filename which a\n"
-" namestring.  If Directory is not provided, the temporary file is created\n"
-" in a OS-dependent location.  The Prefix is a prefix to the file name\n"
-" to be created.  If not provided a default prefix is used.\n"
-" On completion, the file is automatically removed."
+"  namestring.  If Directory is not provided, the temporary file is created\n"
+"  in a OS-dependent location.  The Prefix is a prefix to the file name\n"
+"  to be created.  If not provided a default prefix is used.\n"
+"  On completion, the file is automatically removed."
 msgstr ""
 
 #: src/code/extensions.lisp
@@ -6053,11 +6053,86 @@ msgstr ""
 #: src/code/extensions.lisp
 msgid ""
 "Return a namestring to a temporary directory.  If Directory is not\n"
-" provided, the directory is created in an OS-dependent location.  The\n"
-" Prefix is a string that is used as a prefix for the name of the\n"
-" temporary directory.  If Prefix is not given, a default prefix is\n"
-" used.  The directory and all its contents are automatically removed\n"
-" afterward."
+"  provided, the directory is created in an OS-dependent location.  The\n"
+"  Prefix is a string that is used as a prefix for the name of the\n"
+"  temporary directory.  If Prefix is not given, a default prefix is\n"
+"  used.  The directory and all its contents are automatically removed\n"
+"  afterward."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Remove trailing zero characters from string S, preserving internal zeros."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Print a single- or double-float in hex format onto STREAM.\n"
+"  Float type and mantissa width are derived from the type of X."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid "Print a double-double-float in hex format onto STREAM."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Write float X to STREAM in C-style hex format. STREAM defaults to\n"
+"  *standard-output*.\n"
+"\n"
+"   single-float        => 0x<mantissa>p<exp>f\n"
+"   double-float        => 0x<mantissa>p<exp>\n"
+"   double-double-float => 0x<mantissa>p<exp>w\n"
+"\n"
+"  Negative zero is printed with a leading minus sign."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Return a string containing the C-style hex float representation of X.\n"
+"   single-float        => \"0x<mantissa>p<exp>f\"\n"
+"   double-float        => \"0x<mantissa>p<exp>\"\n"
+"   double-double-float => \"0x<mantissa>p<exp>w\""
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Format function for use with ~/ext:format-hex-float/.\n"
+"  Ignores colon modifier.  At-sign modifier forces a leading + sign on\n"
+"  non-negative values.\n"
+"\n"
+"  Example: (format t \"~@/ext:format-hex-float/\" 3.0d0) => +0x1.8p+1"
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Read a C-style hex float from STREAM and return a float value.\n"
+"  Format: [sign] 0x <hex-mantissa> [. <hex-fraction>] p <exp> [f|w]\n"
+"   'f' suffix => single-float\n"
+"   'w' suffix => double-double-float\n"
+"   no suffix  => double-float\n"
+"  The binary exponent (p or P) is required.\n"
+"  Signals HEX-FLOAT-PARSE-ERROR on malformed input."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Read a C-style hex float from string S.\n"
+"  START and END bound the region to read (default: entire string).\n"
+"  Signals HEX-FLOAT-PARSE-ERROR on malformed input.\n"
+"\n"
+"  Returns two values: the float and the index of the first character\n"
+" not consumed."
+msgstr ""
+
+#: src/code/ext-code.lisp
+msgid ""
+"Read a C-style hex float from STREAM-OR-STRING.\n"
+"  If a string, START and END bound the region to read.  When reading\n"
+"  from a string, returns two values: the float and the index of the\n"
+"  first character not consumed.  When reading from a stream, returns\n"
+"  one value: the float.  Signals HEX-FLOAT-PARSE-ERROR on malformed\n"
+"  input."
 msgstr ""
 
 #: src/code/commandline.lisp
@@ -7271,6 +7346,10 @@ msgid ""
 msgstr ""
 
 #: src/code/stream.lisp
+msgid "Element-type ~S is not a subtype of CHARACTER"
+msgstr ""
+
+#: src/code/stream.lisp
 msgid ""
 "Returns an Output stream which will accumulate all output given to it for\n"
 "   the benefit of the function Get-Output-Stream-String."
@@ -8164,20 +8243,20 @@ msgstr ""
 msgid "~&~@<Attempt to modify the locked package ~A, by ~3i~:_~?~:>"
 msgstr ""
 
-#: src/code/package.lisp
-msgid "redefining function ~A"
-msgstr ""
-
-#: src/code/macros.lisp src/code/defstruct.lisp src/code/package.lisp
+#: src/code/macros.lisp src/code/package.lisp
 msgid "Ignore the lock and continue"
 msgstr ""
 
-#: src/code/package.lisp
-msgid "Disable package's definition-lock, then continue"
+#: src/code/macros.lisp src/code/package.lisp
+msgid "Disable the package's definition-lock then continue"
+msgstr ""
+
+#: src/code/macros.lisp src/code/package.lisp
+msgid "Unlock all packages, then continue"
 msgstr ""
 
 #: src/code/package.lisp
-msgid "Disable all package locks, then continue"
+msgid "redefining function ~A"
 msgstr ""
 
 #: src/code/package.lisp
@@ -8425,14 +8504,6 @@ msgstr ""
 
 #: src/code/package.lisp
 msgid "uninterning symbol ~A"
-msgstr ""
-
-#: src/code/package.lisp
-msgid "Disable package's lock then continue"
-msgstr ""
-
-#: src/code/macros.lisp src/code/defstruct.lisp src/code/package.lisp
-msgid "Unlock all packages, then continue"
 msgstr ""
 
 #: src/code/package.lisp
@@ -9042,6 +9113,18 @@ msgstr ""
 
 #: src/code/sharpm.lisp
 msgid "The ~S structure does not have a default constructor."
+msgstr ""
+
+#: src/code/sharpm.lisp
+msgid "The slot list in #S is not a proper list: ~S"
+msgstr ""
+
+#: src/code/sharpm.lisp
+msgid "The slot name ~S is missing a value in #S: ~S"
+msgstr ""
+
+#: src/code/sharpm.lisp
+msgid "The slot name ~S in #S is not a string designator: ~S"
 msgstr ""
 
 #: src/code/sharpm.lisp
@@ -12988,14 +13071,6 @@ msgid ""
 msgstr ""
 
 #: src/code/describe.lisp
-msgid "~&~@(~@[~A ~]arguments:~%~)"
-msgstr ""
-
-#: src/code/describe.lisp
-msgid "  There are no arguments."
-msgstr ""
-
-#: src/code/describe.lisp
 msgid "~&Its closure environment is:"
 msgstr ""
 
@@ -13016,7 +13091,15 @@ msgid "~&  Comment: ~A"
 msgstr ""
 
 #: src/code/describe.lisp
+msgid "~&~@(~@[~A ~]arguments:~%~)"
+msgstr ""
+
+#: src/code/describe.lisp
 msgid "  There is no argument information available."
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "  There are no arguments."
 msgstr ""
 
 #: src/code/describe.lisp
@@ -13100,11 +13183,31 @@ msgid "~&It names a type specifier."
 msgstr ""
 
 #: src/code/describe.lisp
+msgid "~&  Lambda list: ~S"
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "~&  Sample expansion: ~S: ~S"
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "~&It names a primitive type specifier."
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "~&  Internal type: ~S"
+msgstr ""
+
+#: src/code/describe.lisp
 msgid "~&Its ~S property is ~S."
 msgstr ""
 
 #: src/code/describe.lisp
 msgid "~&It is defined in:~&~A"
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "~&The type is defined in:~&~A"
 msgstr ""
 
 #: src/code/tty-inspect.lisp
@@ -14441,10 +14544,6 @@ msgid "defining structure ~A"
 msgstr ""
 
 #: src/code/defstruct.lisp
-msgid "Disable package's definition lock then continue"
-msgstr ""
-
-#: src/code/defstruct.lisp
 msgid "Defstruct already names a declaration: ~S."
 msgstr ""
 
@@ -14801,10 +14900,6 @@ msgid "defining macro ~A"
 msgstr ""
 
 #: src/code/macros.lisp
-msgid "Disable the package's definition-lock then continue"
-msgstr ""
-
-#: src/code/macros.lisp
 msgid "Define a compiler-macro for NAME."
 msgstr ""
 
@@ -14834,10 +14929,6 @@ msgstr ""
 
 #: src/code/macros.lisp
 msgid "defining type ~A"
-msgstr ""
-
-#: src/code/macros.lisp
-msgid "Disable package's definition-lock then continue"
 msgstr ""
 
 #: src/code/macros.lisp
@@ -15233,8 +15324,9 @@ msgstr ""
 #: src/code/macros.lisp
 msgid ""
 "If STRING is specified, it must be a string with a fill pointer;\n"
-"   the output is incrementally appended to the string (as if by use of\n"
-"   VECTOR-PUSH-EXTEND)."
+"  the output is incrementally appended to the string (as if by use of\n"
+"  VECTOR-PUSH-EXTEND).  ELEMENT-TYPE is always evaluated, but its value\n"
+"  is ignored when STRING is specified."
 msgstr ""
 
 #: src/code/macros.lisp
@@ -19823,6 +19915,24 @@ msgid "Return the Nth VOP in the IR2-Block pointed to by Thing."
 msgstr ""
 
 #: src/compiler/xref.lisp
+msgid ""
+"Return the name slot of an xref-context, identifying the program\n"
+"site that originated the cross-reference."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return the source file truename of an xref-context, or NIL if\n"
+"the code was not compiled from a file."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return the source-path of an xref-context, a list of positive\n"
+"integers identifying the form that contains the cross-reference."
+msgstr ""
+
+#: src/compiler/xref.lisp
 msgid "Reinitialize the cross-reference database."
 msgstr ""
 
@@ -19840,14 +19950,74 @@ msgstr ""
 
 #: src/compiler/xref.lisp
 msgid ""
-"Return a list of those program contexts where GLOBAL-VARIABLE may\n"
-"be bound at runtime."
+"Return a list of those program contexts where GLOBAL-VARIABLE may be bound "
+"at runtime.\n"
+"\n"
+"  A binding is recorded whenever the compiler emits a special binding\n"
+" for the form -- including cases that look lexical in source, such as (LET "
+"(FOO)\n"
+" ...), if FOO has been proclaimed special earlier in the compiling\n"
+" image.  WHO-BINDS reflects what the compiler did, not what the source\n"
+" text appears to say."
 msgstr ""
 
 #: src/compiler/xref.lisp
 msgid ""
-"Return a list of those program contexts where GLOBAL-VARIABLE may\n"
-"be set at runtime."
+"Return a list of those program contexts where GLOBAL-VARIABLE may be\n"
+"  set at runtime."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return a list of those program contexts where MACRO may be expanded at\n"
+"  compile time.  The caller name in each context is the form whose\n"
+"  compilation triggered the macroexpansion (a function, a method, or\n"
+"  the string \"Top-Level Form\")."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return the list of direct subclasses of CLASS.  Only direct subclasses\n"
+"  are returned; transitive subclasses are not.  CLASS is a class\n"
+"  metaobject, not a class-name symbol; use FIND-CLASS to convert a\n"
+"  name."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return the list of direct superclasses of CLASS.  Only direct\n"
+"  superclasses are returned; transitive superclasses are not.  CLASS\n"
+"  is a class metaobject, not a class-name symbol; use FIND-CLASS to\n"
+"  convert a name."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return the list of methods that specialize directly on CLASS. CLASS is\n"
+"  a class metaobject, not a class-name symbol; use FIND-CLASS to\n"
+"  convert a name."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Remove from every cross-reference database all xref-contexts whose\n"
+"  source file is NAMESTRING.  Used to clear stale entries before\n"
+"  recompiling a file."
+msgstr ""
+
+#: src/compiler/xref.lisp
+msgid ""
+"Return entries from cross-reference database DB whose source file\n"
+"  matches PATHNAME.  DB is one of :CALLS, :CALLED, :REFERENCES,\n"
+"  :BINDS, :SETS, or :MACROEXPANDS.\n"
+"\n"
+"  Each entry is a two-element list (TARGET CONTEXTS), where TARGET is\n"
+" the the symbol (or (SETF foo) form for setf functions) being\n"
+" cross-referenced ? a function name for :CALLS, :CALLED, and\n"
+" :MACROEXPANDS, a variable name for :REFERENCES, :BINDS, and :SETS.\n"
+" and CONTEXTS is the list of xref-contexts (the program sites\n"
+" originating the cross-reference) for TARGET whose file slot matches\n"
+" PATHNAME."
 msgstr ""
 
 #: src/compiler/dyncount.lisp

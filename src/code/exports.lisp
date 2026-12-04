@@ -1368,7 +1368,13 @@
   (:export "PACKAGE-LOCAL-NICKNAMES"
 	   "ADD-PACKAGE-LOCAL-NICKNAME"
 	   "REMOVE-PACKAGE-LOCAL-NICKNAME"
-	   "PACKAGE-LOCALLY-NICKNAMED-BY-LIST"))
+	   "PACKAGE-LOCALLY-NICKNAMED-BY-LIST")
+  ;; Printing and parsing of C-style hex floats
+  (:export "FLOAT-TO-HEX-STRING"
+	   "WRITE-HEX-FLOAT"
+	   "FORMAT-HEX-FLOAT"
+	   "HEX-FLOAT-PARSE-ERROR"
+	   "READ-HEX-FLOAT"))
 
 (defpackage "STREAM"
   (:import-from "SYSTEM" "LISP-STREAM")
@@ -2184,7 +2190,35 @@
 	   "STANDARD-PPRINT-DISPATCH-TABLE-MODIFIED-ERROR"
 
 	   "%IEEE754-REM-PI/2"
-	   "%SINCOS")
+	   "%SINCOS"
+	   "STANDARD-CHAR-TYPE"
+	   "MAKE-STANDARD-CHAR-TYPE"
+	   "STANDARD-CHAR-TYPE-P"
+
+	   ;; Single-float functions
+	   "%ACOSF"
+	   "%ACOSHF"
+	   "%ASINF"
+	   "%ASINHF"
+	   "%ATAN2F"
+	   "%ATANF"
+	   "%ATANHF"
+	   "%COSF"
+	   "%COSHF"
+	   "%EXPF"
+	   "%EXPM1F"
+	   "%HYPOTF"
+	   "%LOG10F"
+	   "%LOG1PF"
+	   "%LOG2F"
+	   "%LOGF"
+	   "%POWF"
+	   "%SINF"
+	   "%SINHF"
+	   "%SQRTF"
+	   "%TANF"
+	   "%TANHF"
+	   )
   #+heap-overflow-check
   (:export "DYNAMIC-SPACE-OVERFLOW-WARNING-HIT"
 	   "DYNAMIC-SPACE-OVERFLOW-ERROR-HIT"

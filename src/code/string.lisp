@@ -280,37 +280,11 @@
 		    ,(if lessp
 			 `nil
 			 `(- (the fixnum index) ,offset1)))
-		   #-unicode
 		   ((,(if lessp 'char< 'char>)
 		     (schar string1 index)
 		     (schar string2 (+ (the fixnum index) (- start2 start1))))
 		    (- (the fixnum index) ,offset1))
-		   #-unicode
-		   (t nil)
-		   #+unicode
-		   (t
-		    ;; Compare in code point order.  See
-		    ;; http://icu-project.org/docs/papers/utf16_code_point_order.html
-		    (flet ((fixup (code)
-			     (if (>= code #xe000)
-				 (- code #x800)
-				 (+ code #x2000))))
-		      (declare (inline fixup))
-		      (let* ((c1 (char-code (schar string1 index)))
-			     (c2 (char-code (schar string2
-						   (+ (the fixnum index)
-						      (- start2 start1))))))
-			(cond ((and (>= c1 #xd800)
-				    (>= c2 #xd800))
-			       (let ((fix-c1 (fixup c1))
-				     (fix-c2 (fixup c2)))
-				 (if (,(if lessp '< '>) fix-c1 fix-c2)
-				     (- (the fixnum index) ,offset1)
-				     nil)))
-			      (t
-			       (if (,(if lessp '< '>) c1 c2)
-				   (- (the fixnum index) ,offset1)
-				   nil)))))))
+		   (t nil))
 	     ,(if equalp `(- (the fixnum end1) ,offset1) 'nil))))))
 ) ; eval-when
 
@@ -1032,11 +1006,11 @@
   (with-string sequence
     (let ((length (- end start)))
       (declare (fixnum length))
-      (do ((left-index 0 (1+ left-index))
-	   (right-index (1- length) (1- right-index))
-	   (half-length (truncate length 2)))
-	  ((= left-index half-length) sequence)
-	(declare (fixnum left-index right-index half-length))
+      (do ((left-index start (1+ left-index))
+	   (right-index (1- end) (1- right-index))
+	   (half-way (+ start (truncate length 2))))
+	  ((= left-index half-way) sequence)
+	(declare (fixnum left-index right-index half-way))
 	(rotatef (aref sequence left-index)
 		 (aref sequence right-index)))))
   sequence)
