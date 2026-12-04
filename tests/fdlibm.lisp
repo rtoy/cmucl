@@ -703,6 +703,44 @@
   ;; exp(-1000) underflow
   (assert-eql 0d0 (exp -1000d0)))
 
+(define-test expf-basic-tests
+    (:tag :fdlibm)
+  ;; exp(88.72278), no overflow.  This value found from (log
+  ;; most-positive-single-float), and using the next lowest float.
+  ;; (exp (log m-p-s-f)) overflows.
+  (assert-eql 3.4026168e38
+	      (exp (ext:read-hex-float "0x1.62e42p+6f")))
+  ;; exp(-103.27893), no underflow.  The value is (log
+  ;; least-positive-single-float).  But I think slightly smaller
+  ;; values won't cause exp to go to 0.
+  (assert-eql 1.4012985e-45 (exp -103.27893))
+  ;; Overflow.  The log value is just one bit too large.
+  (assert-error 'floating-point-overflow (exp (log most-positive-single-float)))
+  ;; Case |x| < 2^-28
+  ;;
+  ;; exp(x) = 1 + x + x^2/2 + x^3/6 + ...
+  ;;
+  ;; If x^2/2 < eps, exp(x) = 1+x.  Therefore x < sqrt(2*eps) = 3.45e-4 ~= 2^-11.5
+  (let ((x (scale-float 1f0 -12)))
+    (assert-eql (+ 1 x) (exp x))
+    (assert-eql (- 1 x) (exp (- x))))
+  ;; exp(2^-127); 2^-127 is denormal
+  (assert-eql 1f0 (exp (scale-float 1f0 -127)))
+  ;; exp(2^-126), 2^-126 is not denormal
+  (assert-eql 1f0 (exp (scale-float 1f0 -126)))
+  ;; overflow. (log m-p-s-f) = 0x1.62e43p+6f. This causes overflow
+  (assert-error 'floating-point-overflow
+		(exp (ext:read-hex-float "0x1.62e43p+6f")))
+  ;; exp(-0x1.9fe368p+6f), no underflow
+  (assert-eql 1.4012985e-45
+	      (exp (ext:read-hex-float "-0x1.9fe368p+6f")))
+  ;; exp(-0x1.9fe36ap+6f), underflows
+  (assert-eql 0f0 (exp (ext:read-hex-float "-0x1.9fe36ap+6f")))
+  ;; exp(1000) overflow
+  (assert-error 'floating-point-overflow (exp 1000f0))
+  ;; exp(-1000) underflow
+  (assert-eql 0f0 (exp -1000f0)))
+
 (define-test log-basic-tests
     (:tag :fdlibm)
   (assert-eql 0d0 (log 1d0))
@@ -739,6 +777,18 @@
   ;; Tests main path, i < 0, k = -1
   (assert-eql -0.37106498060016496d0
 	      (log (kernel:make-double-float (+ #x3fe00000 #x61479) 0))))
+
+(define-test logf-basic-tests
+    (:tag :fdlibm)
+  (assert-eql 0f0 (log 1f0))
+  (assert-eql 0.99999994f0 (log (exp 1f0)))
+  (assert-eql -1f0 (log (exp -1f0)))
+  (assert-eql 0.49999997f0 (log (sqrt (exp 1f0))))
+  (assert-eql -0.5f0 (log (sqrt (exp -1f0))))
+  ;; Test a denormal arg
+  (assert-eql -88.02969 (log (scale-float 1f0 -127)))
+  ;; Largest double value
+  (assert-eql 88.72284 (log most-positive-single-float))))
 
 (define-test log-consistency
     (:tag :fdlibm)
@@ -789,6 +839,56 @@
 		max-error y))
 	(setf x (/ x 1.4d0))))
     (assert-true (< max-error 5.68410245d-14)
+		 max-error
+		 worst-x)))
+
+(define-test logf-consistency
+    (:tag :fdlibm)
+  ;; |log(x) + log(1/x)| < threshold, x = 1.4^k, 0 <= k < 200
+  ;; The threshold is experimentally determined
+  (let ((x 1f0)
+	(max-value -1f0)
+	(worst-x 0f0))
+    (declare (single-float max-value)
+	     (type (single-float 1f0) x))
+    (dotimes (k 200)
+      (let ((y (abs (+ (log x) (log (/ x))))))
+	(when (> y max-value)
+	  (setf worst-x x
+		max-value y))
+	(setf x (* x 1.4f0))))
+    (assert-true (< max-value
+		    3.8146975e-6)
+		 max-value
+		 worst-x))
+  ;; |exp(log(x)) - x|/x < threshold, x = 1.4^k, 0 <= k < 200
+  (let ((x 1f0)
+	(max-error 0f0)
+	(worst-x 0f0))
+    (declare (single-float max-error worst-x)
+	     (type (single-float 1f0) x))
+    (dotimes (k 200)
+      (let ((y (abs (/ (- (exp (log x)) x) x))))
+	(when (> y max-error)
+	  (setf worst-x x
+		max-error y))
+	(setf x (* x 1.4f0))))
+    (assert-true (< max-error 2.756765e-6)
+		 max-error
+		 worst-x))
+  ;; |exp(log(x)) - x|/x < threshold, x = 1.4^(-k), 0 <= k < 200
+  (let ((x 1f0)
+	(max-error 0f0)
+	(worst-x 0f0))
+    (declare (single-float max-error worst-x)
+	     (type (single-float (0f0)) x))
+    (dotimes (k 200)
+      (let ((y (abs (/ (- (exp (log x)) x) x))))
+	(when (> y max-error)
+	  (setf worst-x x
+		max-error y))
+	(setf x (/ x 1.4f0))))
+    (assert-true (< max-error 2.840352e-6)
 		 max-error
 		 worst-x)))
 
