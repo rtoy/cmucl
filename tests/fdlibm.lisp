@@ -934,6 +934,39 @@
   (assert-error 'floating-point-overflow (sinh 1000d0))
   (assert-error 'floating-point-overflow (sinh -1000d0)))
 
+(define-test sinhf-basic-tests
+    (:tag :fdlibm)
+  (assert-eql +0f0 (sinh 0f0))
+  (assert-eql -0f0 (sinh -0f0))
+  ;; sinh(x) = x, |x| < 2^-11
+  ;;
+  ;; sinh(x) = x + x^3/6 + ...
+  ;;         = x * (1 + x^2/6 + ...)
+  ;;
+  ;; So |x| < 2^-11 for single-float
+  (let ((x (scale-float 1f0 -11)))
+    (assert-eql x (sinh x))
+    (assert-eql (- x) (sinh (- x))))
+  ;; case |x| < 1
+  (assert-eql 0.5210953 (sinh 0.5f0))
+  (assert-eql -0.5210953 (sinh -0.5f0))
+  ;; sinh(10*log(2)) = 1048575/2048, case |x| < 22
+  (let ((x (* 10 (log 2f0)))
+	(y (float 1048575/2048 1f0)))
+    (assert-eql y (sinh x))
+    (assert-eql (- y) (sinh (- x))))
+  ;; sinh(89.415....), no overflow
+  (let ((x (ext:read-hex-float "0x1.65a9f8p+6f"))
+	(y 3.4028196e38))
+    (assert-eql y (sinh x))
+    (assert-eql (- y) (sinh (- x))))
+  ;; sinh(89.41599), overflow, case |x| > ovfthreshold]
+  (let ((x (ext:read-hex-float "0x1.65a9fap+6f")))
+    (assert-error 'floating-point-overflow (sinh x))
+    (assert-error 'floating-point-overflow (sinh (- x))))
+  (assert-error 'floating-point-overflow (sinh 1000f0))
+  (assert-error 'floating-point-overflow (sinh -1000f0)))
+
 (define-test tanh-basic-tests
     (:tag :fdlibm)
   ;; case |x| < 2^-55
@@ -956,6 +989,34 @@
   ;; tanh(1d300), no overflow
   (assert-eql 1d0 (tanh most-positive-double-float))
   (assert-eql -1d0 (tanh (- most-positive-double-float))))
+
+(define-test tanhf-basic-tests
+    (:tag :fdlibm)
+  ;; case |x| < 2^-55
+  ;;
+  ;; tanh(x) = x - x^3/3 + 2*x^5/15 - ...
+  ;;         = x * (1 - x^2/3 + ...)
+  ;;
+  ;; So tanh(x) = x when x < 2^-12
+  (let ((x (scale-float 1f0 -12)))
+    (assert-eql x (tanh x))
+    (assert-eql (- x) (tanh (- x))))
+  ;; tanh(log(2)) = 3/5, case |x| < 1
+  (let ((x (log 2f0))
+	(y (float 3/5 1f0)))
+    (assert-eql y (tanh x))
+    (assert-eql (- y) (tanh (- x))))
+  ;; tanh(2*log(2)) = 15/17, case |x| < 22
+  (let ((x (* 2 (log 2f0)))
+	(y (float 15/17 1f0)))
+    (assert-eql y (tanh x))
+    (assert-eql (- y) (tanh (- x))))
+  ;; tanh(10) = 1
+  (assert-eql 1f0 (tanh 10f0))
+  (assert-eql -1f0 (tanh -10f0))
+  ;; tanh(1d300), no overflow
+  (assert-eql 1f0 (tanh most-positive-single-float))
+  (assert-eql -1f0 (tanh (- most-positive-single-float))))
 
 (define-test %asin-basic-tests
     (:tag :fdlibm)
