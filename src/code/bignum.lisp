@@ -3233,20 +3233,38 @@ friends is working.
       (setf (%bignum-ref result start) x)
       (bignum-replace result x :start1 start :end1 (+ start width))))
 
+;;; BURNIKEL-ZIEGLER-LENGTH -- Internal.
+;;;
+;;; Return the integer length of the digits of the non-negative integer
+;;; X from START below END.  END may be beyond the length of X.
+;;;
+(defun burnikel-ziegler-length (x start end)
+  (declare (type unsigned-byte x)
+	   (type bignum-index start end))
+  (if (typep x 'fixnum)
+      (if (zerop start) (integer-length x) 0)
+      (do ((i (1- (min end (%bignum-length x))) (1- i)))
+	  ((< i start) 0)
+	(declare (type fixnum i))
+	(let ((digit (%bignum-ref x i)))
+	  (declare (type bignum-element-type digit))
+	  (unless (zerop digit)
+	    (return (+ (* (- i start) digit-size) (integer-length digit))))))))
+
 ;;; BURNIKEL-ZIEGLER-TOP-EQUAL-P -- Internal.
 ;;;
-;;; Return true if the digits of the non-negative integer A from N below
-;;; 2N are equal to the N digits of the bignum B.
+;;; Return true if the digits of the non-negative integer A from
+;;; START + N below START + 2N are equal to the N digits of the bignum B.
 ;;;
-(defun burnikel-ziegler-top-equal-p (a b n)
+(defun burnikel-ziegler-top-equal-p (a start b n)
   (declare (type unsigned-byte a)
 	   (type bignum-type b)
-	   (type bignum-index n))
+	   (type bignum-index start n))
   (unless (typep a 'fixnum)
     (let ((len-a (%bignum-length a)))
       (declare (type bignum-index len-a))
       (dotimes (i n t)
-	(let ((j (+ n i)))
+	(let ((j (+ start n i)))
 	  (declare (type bignum-index j))
 	  (unless (= (if (< j len-a) (%bignum-ref a j) 0)
 		     (%bignum-ref b i))
@@ -3276,45 +3294,51 @@ friends is working.
 
 ;;; BURNIKEL-ZIEGLER-2N-BY-N -- Internal.
 ;;;
-;;; Divide A by the divisor at DEPTH in DIVISORS, which has N digits,
-;;; where A < divisor*2^(digit-size * N).  DIVISORS holds the divisor at
-;;; each depth, each the high half of the one before, and LOWS holds the
-;;; low half of each.  WORK is the work area for
-;;; BURNIKEL-ZIEGLER-MULTIPLY.  Returns the quotient and remainder.
+;;; Divide the 2N digits of the non-negative integer A starting at digit
+;;; START by the divisor at DEPTH in DIVISORS, which has N digits.  These
+;;; digits are less than the divisor times 2^(digit-size * N).  DIVISORS
+;;; holds the divisor at each depth, each the high half of the one
+;;; before, and LOWS holds the low half of each.  WORK is the work area
+;;; for BURNIKEL-ZIEGLER-MULTIPLY.  Returns the quotient and remainder.
 ;;;
-(defun burnikel-ziegler-2n-by-n (a n depth divisors lows work)
+(defun burnikel-ziegler-2n-by-n (a start n depth divisors lows work)
   (declare (type unsigned-byte a)
-	   (type bignum-index n depth)
+	   (type bignum-index start n depth)
 	   (type simple-vector divisors lows)
 	   (type bignum-type work))
   (when (or (= depth (1- (length divisors)))
-	    (<= (- (integer-length a) (* n digit-size))
+	    (<= (- (burnikel-ziegler-length a start (+ start (* 2 n)))
+		   (* n digit-size))
 		*burnikel-ziegler-cutoff*))
     (return-from burnikel-ziegler-2n-by-n
-      (truncate a (svref divisors depth))))
+      (truncate (burnikel-ziegler-digits a start (+ start (* 2 n)))
+		(svref divisors depth))))
   (let* ((half (ash n -1))
 	 (q (%allocate-bignum (1+ n))))
     (declare (type bignum-index half))
     (multiple-value-bind (q1 r)
-	(burnikel-ziegler-3n-by-2n (burnikel-ziegler-digits a n (* 2 n))
-				   a half half depth divisors lows work)
+	(burnikel-ziegler-3n-by-2n a (+ start n) a (+ start half)
+				   half depth divisors lows work)
       (burnikel-ziegler-store q q1 half half)
       (multiple-value-bind (q2 r)
-	  (burnikel-ziegler-3n-by-2n r a 0 half depth divisors lows work)
+	  (burnikel-ziegler-3n-by-2n r 0 a start half depth divisors lows work)
 	(burnikel-ziegler-store q q2 0 half)
 	(values (%normalize-bignum q (1+ n)) r)))))
 
 ;;; BURNIKEL-ZIEGLER-3N-BY-2N -- Internal.
 ;;;
 ;;; Divide A12*2^(digit-size * N) + A3 by the divisor B at DEPTH in
-;;; DIVISORS, which has 2N digits, where A12 < B and A3 is the N digits
-;;; of the bignum A starting at digit A3-START.  B1 and B2 are the high
-;;; and low halves of B.  Returns the quotient and remainder.
+;;; DIVISORS, which has 2N digits.  A12 is the 2N digits of the
+;;; non-negative integer A12-BUF starting at digit A12-START, and A12 < B.
+;;; A3 is the N digits of the bignum A3-BUF starting at digit A3-START.
+;;; B1 and B2 are the high and low halves of B.  Returns the quotient and
+;;; remainder.
 ;;;
-(defun burnikel-ziegler-3n-by-2n (a12 a a3-start n depth divisors lows work)
-  (declare (type unsigned-byte a12)
-	   (type bignum-type a work)
-	   (type bignum-index a3-start n depth)
+(defun burnikel-ziegler-3n-by-2n (a12-buf a12-start a3-buf a3-start
+				  n depth divisors lows work)
+  (declare (type unsigned-byte a12-buf)
+	   (type bignum-type a3-buf work)
+	   (type bignum-index a12-start a3-start n depth)
 	   (type simple-vector divisors lows))
   (let* ((b (svref divisors depth))
 	 (b1 (svref divisors (1+ depth)))
@@ -3325,16 +3349,21 @@ friends is working.
     (declare (type bignum-index len))
     ;; Estimate Q from A12 and B1, and put the remainder of that
     ;; division above A3 in R.
-    (if (burnikel-ziegler-top-equal-p a12 b1 n)
-	(let ((bits (* n digit-size)))
+    (if (burnikel-ziegler-top-equal-p a12-buf a12-start b1 n)
+	(let ((bits (* n digit-size))
+	      (a12 (burnikel-ziegler-digits a12-buf a12-start
+					    (+ a12-start (* 2 n)))))
 	  (setf q (1- (ash 1 bits)))
 	  (burnikel-ziegler-store r (+ (- a12 (ash b1 bits)) b1)
 				  n (- len n)))
 	(multiple-value-bind (q1 r1)
-	    (burnikel-ziegler-2n-by-n a12 n (1+ depth) divisors lows work)
+	    (burnikel-ziegler-2n-by-n a12-buf a12-start n (1+ depth)
+				      divisors lows work)
 	  (setf q q1)
 	  (burnikel-ziegler-store r r1 n (- len n))))
-    (bignum-replace r a :start2 a3-start :end2 (+ a3-start n))
+    (bignum-replace r a3-buf :start2 a3-start
+		    :end2 (max a3-start (min (+ a3-start n)
+					     (%bignum-length a3-buf))))
     ;; Subtract Q*B2.
     (burnikel-ziegler-multiply q b2 n work)
     (let ((borrow 1))
@@ -3362,16 +3391,19 @@ friends is working.
 
 ;;; BURNIKEL-ZIEGLER-TRUNCATE -- Internal.
 ;;;
-;;; Divide A by B, where A >= B > 0 and B has more than
-;;; *BURNIKEL-ZIEGLER-CUTOFF* bits.  A and B are shifted left so that B
-;;; has N = M*2^K digits with the most significant bit set, where M
-;;; digits is at most *BURNIKEL-ZIEGLER-CUTOFF* bits.  A is divided by B
-;;; in pieces of N digits with BURNIKEL-ZIEGLER-2N-BY-N, and the pieces
-;;; of the quotient are stored directly into the result.  Returns the
-;;; quotient and remainder.
+;;; Divide the bignum A by the bignum B, where A >= B > 0 and B has more
+;;; than *BURNIKEL-ZIEGLER-CUTOFF* bits.  B is shifted left so that it has
+;;; N = M*2^K digits with the most significant bit set, where M digits is
+;;; at most *BURNIKEL-ZIEGLER-CUTOFF* bits, and A is shifted by the same
+;;; amount into the buffer W.  A is divided by B in pieces of N digits
+;;; with BURNIKEL-ZIEGLER-2N-BY-N, from the most significant piece down.
+;;; After each piece, its remainder is stored back into W, so the next
+;;; 2N digits to divide are contiguous in W.  The pieces of the quotient
+;;; are stored directly into the result.  Returns the quotient and
+;;; remainder.
 ;;;
 (defun burnikel-ziegler-truncate (a b)
-  (declare (type unsigned-byte a b))
+  (declare (type bignum-type a b))
   (let* ((b-bits (integer-length b))
 	 (b-digits (ceiling b-bits digit-size))
 	 (base (floor *burnikel-ziegler-cutoff* digit-size))
@@ -3380,17 +3412,17 @@ friends is working.
 	      (declare (type bignum-index k))))
 	 (n (* (ceiling b-digits (ash 1 k)) (ash 1 k)))
 	 (shift (- (* n digit-size) b-bits))
-	 (a (ash a shift))
 	 (b (ash b shift))
 	 (divisors (make-array (1+ k)))
 	 (lows (make-array k))
 	 (work (%allocate-bignum
 		(* 5 (max 2 (ash 1 (integer-length (1- (ash n -1))))))))
-	 (count (ceiling (integer-length a) (* n digit-size)))
+	 (count (ceiling (+ (integer-length a) shift) (* n digit-size)))
+	 (len-w (+ (* count n) n 1))
+	 (w (%allocate-bignum len-w))
 	 (len-q (1+ (* count n)))
-	 (q (%allocate-bignum len-q))
-	 (r 0))
-    (declare (type bignum-index b-digits base k n count len-q)
+	 (q (%allocate-bignum len-q)))
+    (declare (type bignum-index b-digits base k n count len-w len-q)
 	     (type simple-vector divisors lows))
     ;; Split the divisor once for every depth of the recursion.
     (setf (svref divisors 0) b)
@@ -3402,21 +3434,32 @@ friends is working.
 	      (burnikel-ziegler-digits divisor 0 half))
 	(setf (svref divisors (1+ depth))
 	      (burnikel-ziegler-digits divisor half size))))
+    ;; Store A shifted left by SHIFT bits in W.
+    (multiple-value-bind (digits bits)
+	(truncate shift digit-size)
+      (let ((len-a (%bignum-length a)))
+	(declare (type bignum-index len-a))
+	(if (zerop bits)
+	    (bignum-replace w a :start1 digits)
+	    (let ((carry 0))
+	      (declare (type bignum-element-type carry))
+	      (dotimes (i len-a)
+		(let ((digit (%bignum-ref a i)))
+		  (declare (type bignum-element-type digit))
+		  (setf (%bignum-ref w (+ digits i))
+			(%logior (%ashl digit bits) carry))
+		  (setf carry (%digit-logical-shift-right
+			       digit (- digit-size bits)))))
+	      (setf (%bignum-ref w (+ digits len-a)) carry)))))
     (loop for start of-type fixnum from (* (1- count) n) downto 0 by n
-	  do (let ((piece (%allocate-bignum (1+ (* 2 n)))))
-	       (burnikel-ziegler-store piece r n n)
-	       (if (typep a 'fixnum)
-		   (burnikel-ziegler-store piece a 0 n)
-		   (bignum-replace piece a :start2 start
-				   :end2 (min (+ start n) (%bignum-length a))))
-	       (multiple-value-bind (q-digits rem)
-		   (burnikel-ziegler-2n-by-n
-		    (%normalize-bignum piece (1+ (* 2 n)))
-		    n 0 divisors lows work)
-		 (burnikel-ziegler-store q q-digits start n)
-		 (setf r rem))))
+	  do (multiple-value-bind (q-digits rem)
+		 (burnikel-ziegler-2n-by-n w start n 0 divisors lows work)
+	       (burnikel-ziegler-store q q-digits start n)
+	       (dotimes (i (* 2 n))
+		 (setf (%bignum-ref w (+ start i)) 0))
+	       (burnikel-ziegler-store w rem start n)))
     (values (%normalize-bignum q len-q)
-	    (ash r (- shift)))))
+	    (ash (%normalize-bignum w (1+ n)) (- shift)))))
 
 
 ;;;; TRUNCATE.
