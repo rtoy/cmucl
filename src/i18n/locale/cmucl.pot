@@ -4274,6 +4274,12 @@ msgstr ""
 msgid "Too large to be represented as a ~S:~%  ~S"
 msgstr ""
 
+#: src/code/bignum.lisp
+msgid ""
+"BIGNUM-TRUNCATE uses Burnikel-Ziegler division when both the divisor\n"
+"  and the quotient have more than this many bits."
+msgstr ""
+
 #: src/code/numbers.lisp
 msgid "More types than vars."
 msgstr ""

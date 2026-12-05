@@ -42,6 +42,48 @@
     (assert-equal (- prod) (* (- y) x))
     (assert-equal prod (* (- y) (- x)))))
 
+(define-test burnikel-ziegler.random
+  "Test Burnikel-Ziegler division against the classical algorithm"
+  (:tag :bignum-tests)
+  (let ((rng (kernel::make-random-object :state (kernel:init-random-state)
+					 :rand 0
+					 :cached-p nil)))
+    (flet ((gen-bignum (bits)
+	     (let ((r (+ (random (ash 1 bits) rng) (ash 1 bits))))
+	       (if (zerop (random 2 rng))
+		   r
+		   (- r)))))
+      (dotimes (k 100)
+	(let* ((y-bits (+ 100 (random 2000 rng)))
+	       (x (gen-bignum (+ y-bits 100 (random 6000 rng))))
+	       (y (gen-bignum y-bits)))
+	  (multiple-value-bind (q-classical r-classical)
+	      (let ((bignum::*burnikel-ziegler-cutoff* most-positive-fixnum))
+		(truncate x y))
+	    (multiple-value-bind (q r)
+		(let ((bignum::*burnikel-ziegler-cutoff* 64))
+		  (truncate x y))
+	      (assert-equal q-classical q x y)
+	      (assert-equal r-classical r x y))))))))
+
+(define-test burnikel-ziegler.special
+  "Test Burnikel-Ziegler division with divisors and dividends that are
+  all ones or powers of two"
+  (:tag :bignum-tests)
+  (let ((bignum::*burnikel-ziegler-cutoff* 64))
+    (dolist (y-bits '(129 256 257 1000 1023))
+      (dolist (x-bits '(1024 1025 4000 4097))
+	(dolist (y (list (1- (ash 1 y-bits))
+			 (ash 1 (1- y-bits))
+			 (1+ (ash 1 (1- y-bits)))))
+	  (dolist (x (list (1- (ash 1 x-bits))
+			   (ash 1 (1- x-bits))
+			   (* y (1- (ash 1 (- x-bits y-bits))))
+			   (+ (* y (ash 1 (- x-bits y-bits))) (1- y))))
+	    (multiple-value-bind (q r)
+		(truncate x y)
+	      (assert-true (< -1 r y) x y)
+	      (assert-equal x (+ (* q y) r) x y))))))))
 
 (define-test hd-mult.random
   "Test bignum multiplier with random values"

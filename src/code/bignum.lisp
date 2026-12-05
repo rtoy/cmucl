@@ -3169,6 +3169,154 @@ friends is working.
 ;;|#
 
 
+;;;; Burnikel-Ziegler division.
+
+;;; This implements the recursive division algorithm from Christoph
+;;; Burnikel and Joachim Ziegler, "Fast Recursive Division",
+;;; MPI-I-98-1-022, Max-Planck-Institut fuer Informatik, 1998.
+;;;
+;;; A 2n-by-n division is done with two 3n/2-by-n divisions, each of
+;;; which is done with an n-by-n/2 division and an n/2-by-n/2
+;;; multiplication.  With Karatsuba multiplication, this is
+;;; asymptotically faster than the classical algorithm in
+;;; BIGNUM-TRUNCATE.  Lengths are counted in bignum digits so that
+;;; splitting a number into pieces is just copying digits.  The
+;;; operations here are on non-negative integers using generic
+;;; arithmetic.  When the quotient has at most
+;;; *BURNIKEL-ZIEGLER-CUTOFF* bits, the division is done by TRUNCATE,
+;;; which then uses the classical algorithm.
+
+(declaim (type (and fixnum unsigned-byte) *burnikel-ziegler-cutoff*))
+(defparameter *burnikel-ziegler-cutoff* 8192
+  "BIGNUM-TRUNCATE uses Burnikel-Ziegler division when both the divisor
+  and the quotient have more than this many bits.")
+
+;;; BURNIKEL-ZIEGLER-DIGITS -- Internal.
+;;;
+;;; Return the non-negative integer consisting of the digits of the
+;;; non-negative integer X from START below END.  END must be greater
+;;; than START, but may be beyond the length of X.
+;;;
+(defun burnikel-ziegler-digits (x start end)
+  (declare (type unsigned-byte x)
+	   (type bignum-index start end))
+  (if (typep x 'fixnum)
+      (if (zerop start) x 0)
+      (let ((end (min end (%bignum-length x))))
+	(declare (type bignum-index end))
+	(if (>= start end)
+	    0
+	    ;; One extra digit so that the result is not negative.
+	    (let* ((len (1+ (- end start)))
+		   (res (%allocate-bignum len)))
+	      (declare (type bignum-index len))
+	      (bignum-replace res x :start2 start :end2 end)
+	      (%normalize-bignum res len))))))
+
+;;; BURNIKEL-ZIEGLER-STORE -- Internal.
+;;;
+;;; Store the digits of the non-negative integer X into the bignum
+;;; RESULT, starting at digit START.  X must be less than 2^(digit-size *
+;;; WIDTH), and RESULT is not modified beyond digit START + WIDTH - 1.
+;;;
+(defun burnikel-ziegler-store (result x start width)
+  (declare (type bignum-type result)
+	   (type unsigned-byte x)
+	   (type bignum-index start width))
+  (if (typep x 'fixnum)
+      (setf (%bignum-ref result start) x)
+      (bignum-replace result x :start1 start :end1 (+ start width))))
+
+;;; BURNIKEL-ZIEGLER-2N-BY-N -- Internal.
+;;;
+;;; Divide A by B, where B has exactly N digits, the most significant
+;;; bit of B is set, and A < B*2^(digit-size * N).  Returns the quotient
+;;; and remainder.
+;;;
+(defun burnikel-ziegler-2n-by-n (a b n)
+  (declare (type unsigned-byte a b)
+	   (type bignum-index n))
+  (when (or (< n 2)
+	    (<= (- (integer-length a) (* n digit-size))
+		*burnikel-ziegler-cutoff*))
+    (return-from burnikel-ziegler-2n-by-n (truncate a b)))
+  ;; N must be even, so shift A and B left one digit if necessary,
+  ;; undoing the shift on the remainder at the end.
+  (let ((pad (oddp n)))
+    (when pad
+      (setf a (ash a digit-size)
+	    b (ash b digit-size)
+	    n (1+ n)))
+    (let* ((half (ash n -1))
+	   (b1 (burnikel-ziegler-digits b half n))
+	   (b2 (burnikel-ziegler-digits b 0 half)))
+      (declare (type bignum-index half))
+      (multiple-value-bind (q1 r)
+	  (burnikel-ziegler-3n-by-2n (burnikel-ziegler-digits a n (* 2 n))
+				     (burnikel-ziegler-digits a half n)
+				     b b1 b2 half)
+	(multiple-value-bind (q2 r)
+	    (burnikel-ziegler-3n-by-2n r (burnikel-ziegler-digits a 0 half)
+				       b b1 b2 half)
+	  (values (+ (ash q1 (* half digit-size)) q2)
+		  (if pad (ash r (- digit-size)) r)))))))
+
+;;; BURNIKEL-ZIEGLER-3N-BY-2N -- Internal.
+;;;
+;;; Divide A12*2^(digit-size * N) + A3 by B = B1*2^(digit-size * N) + B2,
+;;; where B1 has exactly N digits with the most significant bit set,
+;;; B2 and A3 are less than 2^(digit-size * N), and A12 < B.  Returns
+;;; the quotient and remainder.
+;;;
+(defun burnikel-ziegler-3n-by-2n (a12 a3 b b1 b2 n)
+  (declare (type unsigned-byte a12 a3 b b1 b2)
+	   (type bignum-index n))
+  (let ((bits (* n digit-size)))
+    (multiple-value-bind (q r)
+	(if (= (ash a12 (- bits)) b1)
+	    (values (1- (ash 1 bits))
+		    (+ (- a12 (ash b1 bits)) b1))
+	    (burnikel-ziegler-2n-by-n a12 b1 n))
+      (setf r (- (+ (ash r bits) a3) (* q b2)))
+      ;; The estimate Q is at most 2 too large.
+      (loop while (minusp r)
+	    do (decf q)
+	       (incf r b))
+      (values q r))))
+
+;;; BURNIKEL-ZIEGLER-TRUNCATE -- Internal.
+;;;
+;;; Divide A by B, where A >= B > 0.  A and B are shifted left so that
+;;; the most significant bit of B is set.  If B then has N digits, A is
+;;; divided by B in pieces of N digits with BURNIKEL-ZIEGLER-2N-BY-N,
+;;; and the pieces of the quotient are stored directly into the result.
+;;; Returns the quotient and remainder.
+;;;
+(defun burnikel-ziegler-truncate (a b)
+  (declare (type unsigned-byte a b))
+  (let* ((b-bits (integer-length b))
+	 (n (ceiling b-bits digit-size))
+	 (shift (- (* n digit-size) b-bits))
+	 (a (ash a shift))
+	 (b (ash b shift))
+	 (count (ceiling (integer-length a) (* n digit-size)))
+	 (len-q (1+ (* count n)))
+	 (q (%allocate-bignum len-q))
+	 (r 0))
+    (declare (type bignum-index n count len-q)
+	     (type (integer 0 (#.digit-size)) shift))
+    (loop for start of-type fixnum from (* (1- count) n) downto 0 by n
+	  do (multiple-value-bind (q-digits rem)
+		 (burnikel-ziegler-2n-by-n
+		  (+ (ash r (* n digit-size))
+		     (burnikel-ziegler-digits a start (+ start n)))
+		  b n)
+	       (burnikel-ziegler-store q q-digits start n)
+	       (setf r rem)))
+    (values (%normalize-bignum q len-q)
+	    (ash r (- shift)))))
+
+
 ;;;; TRUNCATE.
 
 ;;; This is the original sketch of the algorithm from which I implemented this
@@ -3473,6 +3621,7 @@ friends is working.
 ;;; After we multiple bind q and r, we first fix up the signs and then return
 ;;; the normalized results.
 ;;;
+#+nil
 (defun bignum-truncate (x y)
   (declare (type bignum-type x y)
 	   (optimize (speed 3)))
@@ -3528,6 +3677,81 @@ friends is working.
 		    rem
 		    (%normalize-bignum rem (%bignum-length rem))))))))
 
+;;; BIGNUM-TRUNCATE -- Public.
+;;;
+;;; This divides x by y returning the quotient and remainder.  In the general
+;;; case, we shift y to setup for the algorithm, and we use two buffers to save
+;;; consing intermediate values.  X gets destructively modified to become the
+;;; remainder, and we have to shift it to account for the initial Y shift.
+;;; After we multiple bind q and r, we first fix up the signs and then return
+;;; the normalized results.
+;;;
+;;; When both Y and the quotient have more than *BURNIKEL-ZIEGLER-CUTOFF*
+;;; bits, we use BURNIKEL-ZIEGLER-TRUNCATE instead.
+;;;
+(defun bignum-truncate (x y)
+  (declare (type bignum-type x y)
+	   (optimize (speed 3)))
+  (let ((len-y (bignum-integer-length y)))
+    (when (and (> len-y *burnikel-ziegler-cutoff*)
+	       (> (- (bignum-integer-length x) len-y)
+		  *burnikel-ziegler-cutoff*))
+      (return-from bignum-truncate
+	(multiple-value-bind (q r)
+	    (burnikel-ziegler-truncate (abs x) (abs y))
+	  (values (if (eq (minusp x) (minusp y)) q (- q))
+		  (if (minusp x) (- r) r))))))
+  (let* ((x-plusp (%bignum-0-or-plusp x (%bignum-length x)))
+	 (y-plusp (%bignum-0-or-plusp y (%bignum-length y)))
+	 (x (if x-plusp x (negate-bignum x nil)))
+	 (y (if y-plusp y (negate-bignum y nil)))
+	 (len-x (%bignum-length x))
+	 (len-y (%bignum-length y)))
+    (multiple-value-bind
+	(q r)
+	(cond ((< len-y 2)
+	       (bignum-truncate-single-digit x len-x y))
+	      ((plusp (bignum-compare y x))
+	       (let ((res (%allocate-bignum len-x)))
+		 (dotimes (i len-x)
+		   (setf (%bignum-ref res i) (%bignum-ref x i)))
+		 (values 0 res)))
+	      (t
+	       (let ((len-x+1 (1+ len-x)))
+		 (with-bignum-buffers ((truncate-x len-x+1)
+				       (truncate-y (1+ len-y)))
+		   (let ((y-shift (shift-y-for-truncate y)))
+		     (shift-and-store-truncate-buffers x len-x y len-y y-shift
+						       truncate-x truncate-y)
+		     (values (do-truncate len-x+1 len-y truncate-x truncate-y)
+			     ;; DO-TRUNCATE must execute first.
+			     (cond
+			      ((zerop y-shift)
+			       (let ((res (%allocate-bignum len-y)))
+				 (declare (type bignum-type res))
+				 (bignum-replace res truncate-x :end2 len-y)
+				 (%normalize-bignum res len-y)))
+			      (t
+			       (shift-right-unaligned
+				truncate-x 0 y-shift len-y
+				((= j res-len-1)
+				 (setf (%bignum-ref res j)
+				       (%ashr (%bignum-ref truncate-x i)
+					      y-shift))
+				 (%normalize-bignum res res-len))
+				res)))))))))
+      (let ((quotient (cond ((eq x-plusp y-plusp) q)
+			    ((typep q 'fixnum) (the fixnum (- q)))
+			    (t (negate-bignum-in-place q))))
+	    (rem (cond (x-plusp r)
+		       ((typep r 'fixnum) (the fixnum (- r)))
+		       (t (negate-bignum-in-place r)))))
+	(values (if (typep quotient 'fixnum)
+		    quotient
+		    (%normalize-bignum quotient (%bignum-length quotient)))
+		(if (typep rem 'fixnum)
+		    rem
+		    (%normalize-bignum rem (%bignum-length rem))))))))
 (declaim (ext:end-block))
 
 
