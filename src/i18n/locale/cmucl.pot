@@ -4277,7 +4277,8 @@ msgstr ""
 #: src/code/bignum.lisp
 msgid ""
 "BIGNUM-TRUNCATE uses Burnikel-Ziegler division when both the divisor\n"
-"  and the quotient have more than this many bits."
+"  and the quotient have more than this many bits.  It must be at least\n"
+"  32."
 msgstr ""
 
 #: src/code/numbers.lisp
