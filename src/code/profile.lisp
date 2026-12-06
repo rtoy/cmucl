@@ -578,7 +578,9 @@ this, the functions are listed.  If NIL, then always list the functions.")
   calls
   time
   time/call
-  cons/call)
+  cons/call
+  time/call-scale
+  time/call-label)
 	   
 ;; Compute and return the width of the field needed to hold the total
 ;; time, total cons, total-calls, and the max time/call.
@@ -587,6 +589,7 @@ this, the functions are listed.  If NIL, then always list the functions.")
 	(total-cons 0)
 	(total-calls 0)
 	(max-time/call 0)
+	(min-time/call nil)
 	(max-cons/call 0))
     ;; Find the total time, total consing, total calls, and the max
     ;; time/call
@@ -595,8 +598,12 @@ this, the functions are listed.  If NIL, then always list the functions.")
 	(incf total-time time)
 	(incf total-cons (time-info-consing item))
 	(incf total-calls (time-info-calls item))
-	(setf max-time/call (max max-time/call
-				 (/ time (float (time-info-calls item)))))
+	(let ((time/call (/ time (float (time-info-calls item)))))
+	  (setf max-time/call (max max-time/call time/call))
+	  (when (plusp time/call)
+	    (setf min-time/call (if min-time/call
+				    (min min-time/call time/call)
+				    time/call))))
 	(setf max-cons/call (max max-cons/call
 				 (/ (time-info-consing item)
 				    (float (time-info-calls item)))))))
@@ -605,27 +612,32 @@ this, the functions are listed.  If NIL, then always list the functions.")
     ;; total-calls and the max-time/call.  The total-cons is more
     ;; complicated because we print the consing with comma
     ;; separators. For total-time, we assume a default of "~10,3F";
-    ;; for total-calls, "~7D"; for time/call, "~10,5F".  This is where
-    ;; the constants come from.
+    ;; for total-calls, "~7D"; for time/call, "~9,3F" in the
+    ;; units given by the smallest time/call.  This is where the
+    ;; constants come from.
     (flet ((safe-log10 (x)
 	     ;; log base 10 of x, but any non-positive value of x, 0
 	     ;; is ok for what we want.
 	     (if (zerop x)
 		 0.0
 		 (log x 10))))
-      (let ((cons-length (ceiling (safe-log10 total-cons)))
-	    (calls-length (ceiling (safe-log10 total-calls)))
-	    (cons/call-len (ceiling (safe-log10 max-cons/call))))
-	;; Adjust these to include the number of commas that will be
-	;; printed.
-	(incf cons-length (floor (safe-log10 total-cons) 3))
-	(incf calls-length (floor (safe-log10 total-calls) 3))
-	(incf cons/call-len (floor (safe-log10 max-cons/call) 3))
-	(make-width-info :cons (max 9 cons-length)
-			 :calls (max 7 calls-length)
-			 :time (+ 4 (ceiling (safe-log10 total-time)))
-			 :time/call (+ 6 (max 2 (ceiling (safe-log10 max-time/call))))
-			 :cons/call (max 8 cons/call-len))))))
+      (multiple-value-bind (scale label)
+	  (time/call-units min-time/call)
+	(let ((cons-length (ceiling (safe-log10 total-cons)))
+	      (calls-length (ceiling (safe-log10 total-calls)))
+	      (cons/call-len (ceiling (safe-log10 max-cons/call))))
+	  ;; Adjust these to include the number of commas that will be
+	  ;; printed.
+	  (incf cons-length (floor (safe-log10 total-cons) 3))
+	  (incf calls-length (floor (safe-log10 total-calls) 3))
+	  (incf cons/call-len (floor (safe-log10 max-cons/call) 3))
+	  (make-width-info :cons (max 9 cons-length)
+			   :calls (max 7 calls-length)
+			   :time (+ 4 (ceiling (safe-log10 total-time)))
+			   :time/call (max 9 (+ 5 (floor (safe-log10 (* scale max-time/call)))))
+			   :cons/call (max 8 cons/call-len)
+			   :time/call-scale scale
+			   :time/call-label label))))))
 
 (defstruct (time-info
 	    (:constructor make-time-info
@@ -642,15 +654,31 @@ this, the functions are listed.  If NIL, then always list the functions.")
   (consed 0)
   (calls 0))
 
+(defun time/call-units (min-time/call)
+  "Return the scale factor and heading for the time/call column.  The
+  units are the largest of seconds, milliseconds, or microseconds such
+  that MIN-TIME/CALL is at least 1 in those units."
+  (cond ((null min-time/call)
+	 (values 1e6 "uSec/Call"))
+	((>= min-time/call 1)
+	 (values 1.0 "Sec/Call"))
+	((>= min-time/call 1e-3)
+	 (values 1e3 "mSec/Call"))
+	(t
+	 (values 1e6 "uSec/Call"))))
+
 (defun report-times-time (time action &optional field-widths)
-  (multiple-value-bind (time-width cons-width calls-width time/call-width cons/call-width)
+  (multiple-value-bind (time-width cons-width calls-width time/call-width cons/call-width
+			time/call-scale time/call-label)
       (if field-widths
 	  (values (width-info-time field-widths)
 		  (width-info-cons field-widths)
 		  (width-info-calls field-widths)
 		  (width-info-time/call field-widths)
-		  (width-info-cons/call field-widths))
-	  (values 9 9 7 10 10))
+		  (width-info-cons/call field-widths)
+		  (width-info-time/call-scale field-widths)
+		  (width-info-time/call-label field-widths))
+	  (values 9 9 7 10 10 1e6 "uSec/Call"))
     (case action
       (:head
        (format *trace-output*
@@ -659,7 +687,7 @@ this, the functions are listed.  If NIL, then always list the functions.")
 	       cons-width "Consed"
 	       calls-width "Calls"
 	       time-width "Secs"
-	       time/call-width "Sec/Call"
+	       time/call-width time/call-label
 	       cons/call-width "Bytes/C."
 	       )
        (return-from report-times-time))
@@ -676,11 +704,12 @@ this, the functions are listed.  If NIL, then always list the functions.")
       (:sort (sort time #'>= :key #'time-info-time))
       (:one-function
        (format *trace-output*
-	       "~V:D | ~V:D | ~V,3F | ~V,5F | ~V:D | ~S~%"
+	       "~V:D | ~V:D | ~V,3F | ~V,3F | ~V:D | ~S~%"
 	       cons-width (floor (time-info-consing time))
 	       calls-width (time-info-calls time)
 	       time-width (time-info-time time)
-	       time/call-width (/ (time-info-time time) (float (time-info-calls time)))
+	       time/call-width (/ (* time/call-scale (time-info-time time))
+				  (float (time-info-calls time)))
 	       cons/call-width
 	       (round
 		(/ (time-info-consing time) (float (time-info-calls time))))
@@ -689,31 +718,38 @@ this, the functions are listed.  If NIL, then always list the functions.")
        (error "Unknown action for profiler report: ~s" action)))))
 
 (defun report-times-space (time action &optional field-widths)
-  (case action
-    (:head
-     (format *trace-output*
-	     "~& Consed w/c |  Consed    |   Calls   | Sec/Call  | Bytes/C.  | Name:~@
-	       -----------------------------------------------------------------------~%")
-     (return-from report-times-space))
+  (multiple-value-bind (time/call-scale time/call-label)
+      (if field-widths
+	  (values (width-info-time/call-scale field-widths)
+		  (width-info-time/call-label field-widths))
+	  (values 1e6 "uSec/Call"))
+    (case action
+      (:head
+       (format *trace-output*
+	       "~& Consed w/c |  Consed    |   Calls   | ~9@A | Bytes/C.  | Name:~@
+		 -----------------------------------------------------------------------~%"
+	       time/call-label)
+       (return-from report-times-space))
     
-    (:tail
-     (format *trace-output*
-	     "-------------------------------------------------------------------~@
-	      :-)         |~11:D |~10:D |           |           | Total~%"
-	     (time-totals-consed time) (time-totals-calls time)))
-    (:sort (sort time #'>= :key #'time-info-consing))
-    (:one-function
-     (format *trace-output*
-	     "~11:D |~11:D |~10:D |~10,5F |~10:D | ~S~%"
-	     (floor (time-info-consing-w/c time))
-	     (floor (time-info-consing time))
-	     (time-info-calls time)
-	     (/ (time-info-time time) (float (time-info-calls time)))
-	     (round
-	      (/ (time-info-consing time) (float (time-info-calls time))))
-	     (time-info-name time)))
-    (t
-     (error "Unknown action for profiler report"))))
+      (:tail
+       (format *trace-output*
+	       "-------------------------------------------------------------------~@
+		:-)         |~11:D |~10:D |           |           | Total~%"
+	       (time-totals-consed time) (time-totals-calls time)))
+      (:sort (sort time #'>= :key #'time-info-consing))
+      (:one-function
+       (format *trace-output*
+	       "~11:D |~11:D |~10:D |~10,3F |~10:D | ~S~%"
+	       (floor (time-info-consing-w/c time))
+	       (floor (time-info-consing time))
+	       (time-info-calls time)
+	       (/ (* time/call-scale (time-info-time time))
+		  (float (time-info-calls time)))
+	       (round
+		(/ (time-info-consing time) (float (time-info-calls time))))
+	       (time-info-name time)))
+      (t
+       (error "Unknown action for profiler report")))))
 
 (defparameter *default-report-time-printfunction* #'report-times-time)
 
