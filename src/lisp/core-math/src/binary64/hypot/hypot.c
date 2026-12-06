@@ -1,6 +1,6 @@
 /* Correctly-rounded Euclidean distance function (hypot) for binary64 values.
 
-Copyright (c) 2022-2025 Alexei Sibidanov.
+Copyright (c) 2022-2026 Alexei Sibidanov <sibid@uvic.ca>.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -25,8 +25,10 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
-#include <fenv.h>
+#endif
+#include <fenv.h> // for fexcept_t
 
 #ifdef __x86_64__
 #include <x86intrin.h>
@@ -39,47 +41,9 @@ SOFTWARE.
 
 #pragma STDC FENV_ACCESS ON
 
-// This code emulates the _mm_getcsr SSE intrinsic by reading the FPCR register.
-// fegetexceptflag accesses the FPSR register, which seems to be much slower
-// than accessing FPCR, so it should be avoided if possible.
-// Adapted from sse2neon: https://github.com/DLTcollab/sse2neon
-#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
-#if defined(_MSC_VER)
-#include <arm64intr.h>
-#endif
-
-typedef struct
-{
-  uint16_t res0;
-  uint8_t  res1  : 6;
-  uint8_t  bit22 : 1;
-  uint8_t  bit23 : 1;
-  uint8_t  bit24 : 1;
-  uint8_t  res2  : 7;
-  uint32_t res3;
-} fpcr_bitfield;
-
-inline static unsigned int _mm_getcsr(void)
-{
-  union
-  {
-    fpcr_bitfield field;
-    uint64_t value;
-  } r;
-
-#if defined(_MSC_VER) && !defined(__clang__)
-  r.value = _ReadStatusReg(ARM64_FPCR);
-#else
-  __asm__ __volatile__("mrs %0, FPCR" : "=r"(r.value));
-#endif
-  static const unsigned int lut[2][2] = {{0x0000, 0x2000}, {0x4000, 0x6000}};
-  return lut[r.field.bit22][r.field.bit23];
-}
-#endif  // defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
-
 static inline fexcept_t get_flags (void)
 {
-#if defined(__x86_64__) || defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+#if defined(__x86_64__)
   return _mm_getcsr ();
 #else
   fexcept_t flag;
@@ -117,7 +81,7 @@ static inline double fasttwosum(double x, double y, double *e){
 /* This routine deals with the case where both x and y are subnormal.
    a is the encoding of x, and b is the encoding of y.
    We assume x >= y > 0 thus 2^52 > a >= b > 0. */
-static double __attribute__((noinline)) as_hypot_denorm(u64 a, u64 b){
+static double __attribute__((noinline)) as_hypot_denorm(u64 a, u64 b, const fexcept_t flag){
   double af = (i64)a, bf = (i64)b;
   int underflow = 0;
   // af and bf are x and y multiplied by 2^1074, thus integers
@@ -135,28 +99,31 @@ static double __attribute__((noinline)) as_hypot_denorm(u64 a, u64 b){
     D += 2 * tm - 1;   // (tm-1)^2 = tm^2 - 2*tm + 1
     tm --;
   }
+  if(D==0)set_flags(flag);
   // tm = floor(sqrt(a^2+b^2)) and 0 <= D = a^2+b^2 - tm^2 < 2*tm+1
   // if D=0 and tm is even, the result is exact
   // if D=0 and tm is odd, the result is a midpoint
   int rb = tm & 1; // round bit for rm
   int rb2 = D >= tm; // round bit for tm
   int sb = D != 0; // sticky bit for rm
+  /* We cannot have rb=1 and sb=0 (midpoint case) in the subnormal range.
+     Indeed, this would mean x=a*2^-1074, y=b*2^-1074, z=(k+1/2)*2^-1074
+     with a, b, k integers and x^2+y^2=z^2. This would imply
+     a^2+b^2 = (k+1/2)^2 which is impossible: the left-hand side is an
+     integer, while the right-hand side is 1/4 mod 1.
+     Thus the only possible cases are:
+     rb=0, sb=0: exact case
+     rb=0, sb=1
+     rb=1, sb=1
+  */
   rm = tm >> 1; // truncate the low bit
   underflow = rm < 0x10000000000000ull;
-  if(__builtin_expect(rb || sb, 1)){
+  if(__builtin_expect(sb, 1)){ // non-exact case
     double op = 1.0 + 0x1p-54, om = 1.0 - 0x1p-54;
     if(__builtin_expect(op == om, 1)){ // rounding to nearest
-      if(__builtin_expect(sb, 1)) {
-	rm += rb;
-        // we have no underflow when rm is now 2^52 and rb2 != 0
-        // Remark: we cannot have a^2+b^2 = (tm+1/2)^2 exactly
-        // since this would mean a^2+b^2 = tm^2+tm+1/4,
-        // thus a^2+b^2 would be an odd multiple of 2^-1077
-        // (since ulp(tm) = 2^-1075)
-        if (rm >> 52 && rb2) underflow = 0;
-      }
-      else // sticky bit is 0, round bit is 1: underflow doos not change
-	rm += rm & 1; // even rounding
+      rm += rb;
+      // we have no underflow when rm is now 2^52 and rb2 != 0
+      if (rm >> 52 && rb2) underflow = 0;
     } else if (op > 1.0) { // rounding upwards
       rm ++;
       // we have no underflow when rm is now 2^52 and tm was odd
@@ -226,7 +193,7 @@ static double  __attribute__((noinline)) as_hypot_hard(double x, double y, const
       if(__builtin_expect(D != 0, 1))
 	rm += D>>63;
       else
-	rm -= rm&1;
+	rm -= rm&(1<<(1-(rm<=(1ll<<53))));
     } else {
       rm -= (op==1)<<(rm>(1ll<<53));
     }
@@ -268,16 +235,17 @@ double cr_hypot(double x, double y){
     if (ninf && nqnn) return (wx==wm) ? x * x : y * y;
     return x + y; /* inf, nan */
   }
-  double u = __builtin_fmax(x,y), v = __builtin_fmin(x,y);
+  // now both x and y are finite (neither NaN nor Inf)
+  double u = x > y ? x : y, v = x > y ? y : x;
   b64u64_u xd = {.f = u}, yd = {.f = v};
   ey = yd.u;
   if(__builtin_expect(!(ey>>52),0)){ // y is subnormal
-    if(!yd.u) return xd.f;
+    if(!ey) return xd.f;
     ex = xd.u;
-    if(__builtin_expect(!(ex>>52),0)){ // x is subnormal too
-      if(!ex) return 0;
-      return as_hypot_denorm(ex,ey);
-    }
+    if(__builtin_expect(!(ex>>52),0)) // x is subnormal too
+      /* we can't have x=0 here since then y=0 because 0<=y<=x,
+         and the case y=0 was tested above */
+      return as_hypot_denorm(ex,ey,flag);
     int nz = __builtin_clzll(ey);
     ey <<= nz-11;
     ey &= ~0ull>>12;
@@ -311,7 +279,8 @@ double cr_hypot(double x, double y){
   ex &= 0x7ffll<<52;
   u64 aidr = ey + (0x3fell<<52) - ex;
   u64 mid = (aidr - 0x3c90000000000000 + 16)>>5;
-  if(__builtin_expect( mid==0 || aidr<0x39b0000000000000ull || aidr>0x3c9fffffffffff80ull, 0)) 
+  u64 midm = (aidr - 0x3c80000000000000 + 16)>>5;
+  if(__builtin_expect( mid==0 || midm==0 || aidr<0x39b0000000000000ull || aidr>0x3c9fffffffffff80ull, 0))
     thd.f = as_hypot_hard(x,y,flag);
   thd.u -= off;
   if(__builtin_expect(thd.u>=(0x7ffull<<52), 0)) return as_hypot_overflow();

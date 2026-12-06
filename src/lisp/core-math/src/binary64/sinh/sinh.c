@@ -1,6 +1,6 @@
 /* Correctly rounded hyperbolic sine for binary64 values.
 
-Copyright (c) 2023 Alexei Sibidanov.
+Copyright (c) 2023-2026 Alexei Sibidanov and Paul Zimmermann.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -24,8 +24,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
+/* The correctness of this code is proven in this document:
+   The CORE-MATH sinh is correctly rounded,
+   Guillaume Melquiond and Paul Zimmermann,
+   https://core-math.gitlabpages.inria.fr/sinh.pdf, March 2026 */
+
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 #if defined(__x86_64__)
 #include <x86intrin.h>
 #endif
@@ -47,29 +54,26 @@ static inline double fasttwosum(double x, double y, double *e){
 }
 
 static inline double muldd(double xh, double xl, double ch, double cl, double *l){
-  double ahlh = ch*xl, alhh = cl*xh, ahhh = ch*xh, ahhl = __builtin_fma(ch, xh, -ahhh);
-  ahhl += alhh + ahlh;
-  ch = ahhh + ahhl;
-  *l = (ahhh - ch) + ahhl;
-  return ch;
+  double h = xh*ch;
+  *l = __builtin_fma(xh,ch, -h) + xh*cl + xl*ch;
+  return h;
 }
 
 static inline double mulddd(double xh, double xl, double ch, double *l){
-  double ahlh = ch*xl, ahhh = ch*xh, ahhl = __builtin_fma(ch, xh, -ahhh);
-  ahhl += ahlh;
-  ch = ahhh + ahhl;
-  *l = (ahhh - ch) + ahhl;
-  return ch;
+  double h = xh*ch;
+  *l = __builtin_fma(xh,ch, -h) + xl*ch;
+  return h;
 }
 
 static inline double polydd(double xh, double xl, int n, const double c[][2], double *l){
   int i = n-1;
-  double ch = c[i][0] + *l, cl = ((c[i][0] - ch) + *l) + c[i][1];
+  double ch, cl, e;
+  ch = fasttwosum (c[i][0], *l, &cl);
+  cl += c[i][1];
   while(--i>=0){
     ch = muldd(xh, xl, ch, cl, &cl);
-    double th = ch + c[i][0], tl = (c[i][0] - th) + ch;
-    ch = th;
-    cl += tl + c[i][1];
+    ch = fasttwosum(c[i][0], ch, &e);
+    cl = (cl + c[i][1]) + e;
   }
   *l = cl;
   return ch;
@@ -79,7 +83,7 @@ static double __attribute__((noinline)) as_exp_accurate(double x, double t, doub
   static const double ch[][2] = {
     {0x1p+0, 0x1.6c16bd194535dp-94}, {0x1p-1, -0x1.8259d904fd34fp-93},
     {0x1.5555555555555p-3, 0x1.53e93e9f26e62p-57}};
-  const double l2h = 0x1.62e42ffp-13, l2l = 0x1.718432a1b0e26p-47, l2ll = 0x1.9ff0342542fc3p-102;
+  static const double l2h = 0x1.62e42ffp-13, l2l = 0x1.718432a1b0e26p-47, l2ll = 0x1.9ff0342542fc3p-102;
   double dx = x - l2h*t, dxl = l2l*t, dxll = l2ll*t + __builtin_fma(l2l,t,-dxl);
   double dxh = dx + dxl; dxl = ((dx - dxh) + dxl) + dxll;
   double fl = dxh*(0x1.5555555555555p-5 + dxh *(0x1.11111113e93e9p-7 + dxh *0x1.6c16c169400a7p-10));
@@ -123,6 +127,7 @@ static __attribute__((noinline)) double as_sinh_database(double x, double f){
     {0x1.4169f234f23b9p-2, 0x1.46b7b3b358f99p-2, -0x1p-56},
     {0x1.616cc75d49226p-2, 0x1.687bd068c1c1ep-2, 0x1.ap-111},
     {0x1.ae3773250e7d2p-2, 0x1.bafc3479fc9ccp-2, -0x1p-105},
+    {0x1.b7efa91915c95p-2, 0x1.c59869f17b483p-2, -0x1p-104},
     {0x1.d68039861ab53p-2, 0x1.e73b46abb01e1p-2, -0x1.2p-109},
     {0x1.e90f16eb88c09p-2, 0x1.fbdd4a37760b7p-2, -0x1.f8p-108},
     {0x1.a3fc7e4dd47d1p-1, 0x1.d4b21ebf542fp-1, 0x1.ep-107},
@@ -144,6 +149,7 @@ static __attribute__((noinline)) double as_sinh_database(double x, double f){
     {0x1.43a81752eabe7p+3, 0x1.81d364845ecfap+13, -0x1p-90},
     {0x1.16369cd53bb69p+4, 0x1.0fbc6c02b1c9p+24, -0x1.9p-81},
     {0x1.20e29ea8b51e2p+4, 0x1.08b8abba28abcp+25, 0x1.9bp-79},
+    {0x1.92a5c27afbe82p+4, 0x1.3c81f9a247253p+35, 0x1p-67},
     {0x1.a1e4f11b513d7p+4, 0x1.9a65b6c2e2185p+36, -0x1.bcp-70},
     {0x1.c089fcf166171p+4, 0x1.5c452e0e37569p+39, 0x1.4p-69},
     {0x1.e42a98b3a0be5p+4, 0x1.938768ca4f8aap+42, 0x1.6dp-62},
@@ -189,11 +195,12 @@ double cr_sinh(double x){
     The function sinh(x) is approximated by a minimax polynomial for
     |x|<0.25. For other arguments the identity
     sinh(x)=(exp(|x|)-exp(-|x|))/2*copysign(1,x) is used. For |x|<5
-    both exponents are calculated with slightly higher precision than
-    double. For 5<|x|<36.736801 the exp(-|x|) is small and is
+    both exp(|x|) and exp(-|x|) are calculated with slightly higher precision
+    than double. For 5<|x|<36.736801 the exp(-|x|) term is small and is
     calculated with double precision but exp(|x|) is calculated with
     higher than double precision. For 36.736801<|x|<710.47586
-    exp(-|x|) becomes too small and only exp(|x|) is calculated.
+    exp(-|x|) becomes too small and only exp(|x|) is calculated,
+    yielding an accuracy of 106 bits.
    */
   static const double t0[][2] = {
     {0x0p+0, 0x1p+0}, {-0x1.19083535b085ep-56, 0x1.02c9a3e778061p+0},
@@ -264,7 +271,8 @@ double cr_sinh(double x){
     {0x1.4a47a505b3a46p-54, 0x1.02b338c811703p+0}, {0x1.e47120223468p-54, 0x1.02be6e199c811p+0},
   };
 
-  const double s = 0x1.71547652b82fep+12;
+  static const double s = 0x1.71547652b82fep+12;
+  // 0x1.8000002p+26 = 0x1.8p26 + 0.5: round integer part of ax*s to nearest
   double ax = __builtin_fabs(x), v0 = __builtin_fma(ax, s, 0x1.8000002p+26);
   b64u64_u jt = {.f = v0};
 #if defined(__x86_64__)
@@ -282,7 +290,7 @@ double cr_sinh(double x){
   u64 aix = ix.u;
   if(__builtin_expect(aix<0x3fd0000000000000ull, 0)){ // |x| < 0x1p-2
     if(__builtin_expect(aix<0x3e57137449123ef7ull, 0)) {
-      // |x| < 0x1.7137449123ef7p-26
+      // |x| < x0 = 0x1.7137449123ef7p-26
       /* We have underflow exactly when 0 < |x| < 2^-1022:
          for RNDU, sinh(2^-1022-2^-1074) would round to 2^-1022-2^-1075
          with unbounded exponent range */
@@ -292,20 +300,28 @@ double cr_sinh(double x){
 #endif
       return __builtin_fma(x,0x1p-55,x);
     }
+    /* With p = c[0]*x^3 + c[1]*x^5 + c[2]*x^7 + c[3]*x^9 + c[4]*x^11,
+       q = x + p is a minimax approximation of sinh(x) on [x0,1/4] such that
+       |q - sinh(x)|/x^3 < 2^-56.584 */
     static const double c[] =
-      {0x1.5555555555555p-3, 0x1.1111111111087p-7, 0x1.a01a01a12e1c3p-13, 0x1.71de2e415aa36p-19, 0x1.aed2bff4269e6p-26};
-    double x2 = x*x, x3 = x2*x, x4 = x2*x2, p = x3*((c[0] + x2*c[1]) + x4*((c[2] + x2*c[3]) + x4*c[4]));
-    double e = x3*0x1.9p-53, lb = x + (p - e), ub = x + (p + e);
+      {0x1.5555555555555p-3, 0x1.111111111151ep-7, 0x1.a01a019d0c767p-13,
+       0x1.71de444a96e11p-19, 0x1.ae8465375242p-26};
+    double x2 = x*x, x3 = x2*x, x4 = x2*x2,
+      p = x3*((c[0] + x2*c[1]) + x4*((c[2] + x2*c[3]) + x4*c[4]));
+    // fails with e = x3*0x1.5p-53 and x=0x1.71c5b3515d069p-8 (rndz, no fma)
+    double e = x3*0x1.cp-53, lb = x + (p - e), ub = x + (p + e);
     if(lb == ub) return lb;
     return as_sinh_zero(x);
   }
   if(__builtin_expect(aix>0x408633ce8fb9f87dull, 0)){ // |x| >~ 710.47586
     if(aix>=0x7ff0000000000000ull) return x + x; // nan Inf
 #ifdef CORE_MATH_SUPPORT_ERRNO
-  errno = ERANGE;
+    errno = ERANGE;
 #endif
-	return __builtin_copysign(0x1p1023, x)*2.0;
-      }
+    return __builtin_copysign(0x1p1023, x)*2.0;
+  }
+  // now 0.25 <= |x| < 710.47586
+  // this branch was checked exhaustively with/without FMA
   int64_t il = ((u64)jt.u<<14)>>40, jl = -il;
   int64_t i1 = il&0x3f, i0 = (il>>6)&0x3f, ie = il>>12;
   int64_t j1 = jl&0x3f, j0 = (jl>>6)&0x3f, je = jl>>12;
@@ -314,7 +330,7 @@ double cr_sinh(double x){
   double t0h = t0[i0][1], t0l = t0[i0][0];
   double t1h = t1[i1][1], t1l = t1[i1][0];
   double th = t0h*t1h, tl = t0h*t1l + t1h*t0l + __builtin_fma(t0h,t1h,-th);
-  const double l2h = 0x1.62e42ffp-13, l2l = 0x1.718432a1b0e26p-47;
+  static const double l2h = 0x1.62e42ffp-13, l2l = 0x1.718432a1b0e26p-47;
   double dx = (ax - l2h*t) + l2l*t, dx2 = dx*dx, mx = -dx;
   static const double ch[] = {0x1p+0, 0x1p-1, 0x1.5555555aaaaaep-3, 0x1.55555551c98cp-5};
   double pp = dx*((ch[0] + dx*ch[1]) + dx2*(ch[2] + dx*ch[3]));
@@ -326,21 +342,26 @@ double cr_sinh(double x){
       rl = tl + th*pp;
       rh *= __builtin_copysign(1, x);
       rl *= __builtin_copysign(1, x);
-      double e = 0.11e-18*th, lb = rh + (rl - e), ub = rh + (rl + e);
+      double e = 0x1.1b6p-63*th, lb = rh + (rl - e), ub = rh + (rl + e);
       if(lb == ub) return (lb*sp.f)*2;
 
       th = as_exp_accurate(ax, t, th, tl, &tl);
       th = fasttwosum(th, tl, &tl);
       th *= __builtin_copysign(1, x);
       tl *= __builtin_copysign(1, x);
-      b64u64_u uh = {.f = th}, ul = {.f = tl};
-      int64_t eh = (uh.u>>52)&0x7ff, el = (ul.u>>52)&0x7ff, ml = (ul.u + 8)&(~0ul>>12);
+      // b64u64_u uh = {.f = th};
+      b64u64_u ul = {.f = tl};
+      // int64_t eh = (uh.u>>52)&0x7ff, el = (ul.u>>52)&0x7ff;
+      int64_t ml = (ul.u + 8)&(~0ul>>12);
       th += tl;
       th *= 2;
       th *= sp.f;
-      if(ml<=16 || eh-el>103) return as_sinh_database(x, th);
+      // if(ml<=16 || eh-el>103) return as_sinh_database(x, th);
+      // when ml<=16 is false, we never have eh-el>103
+      if (ml<=16) return as_sinh_database(x, th);
       return th;
     }
+    // now 5 < |x| < 36.736801
     double q0h = t0[j0][1], q1h = t1[j1][1], qh = q0h*q1h;
     th *= sp.f;
     tl *= sp.f;
@@ -352,13 +373,14 @@ double cr_sinh(double x){
 
     rh *= __builtin_copysign(1, x);
     rl *= __builtin_copysign(1, x);
-    double e = 0.09e-18*rh, lb = rh + (rl - e), ub = rh + (rl + e);
+    // fails with e = 0x1.1dbp-63*rh and x=0x1.4971fd7b64137p+2 (rndz, no fma)
+    double e = 0x1.202p-63*rh, lb = rh + (rl - e), ub = rh + (rl + e);
     if(lb == ub) return lb;
 
     th = as_exp_accurate( ax, t, th, tl, &tl);
-    if(__builtin_expect(aix>0x403f666666666666ull, 0)){
+    if(__builtin_expect(aix>0x403f666666666666ull, 0)){ // |x| > 31.4
       rh = th - qh; rl = ((th - rh) - qh) + tl;
-    } else {
+    } else { // 5 < |x| <= 31.4
       qh = q0h*q1h;
       double q0l = t0[j0][0], q1l = t1[j1][0];
       double ql = q0h*q1l + q1h*q0l + __builtin_fma(q0h,q1h,-qh);
@@ -367,7 +389,7 @@ double cr_sinh(double x){
       qh = as_exp_accurate(-ax,-t, qh, ql, &ql);
       rh = th - qh; rl = (((th - rh) - qh) - ql) + tl;
     }
-  } else {
+  } else { // 0.25 <= |x| <= 5
     double q0h = t0[j0][1], q0l = t0[j0][0];
     double q1h = t1[j1][1], q1l = t1[j1][0];
     double qh = q0h*q1h, ql = q0h*q1l + q1h*q0l + __builtin_fma(q0h,q1h,-qh);
@@ -383,7 +405,7 @@ double cr_sinh(double x){
     rl = ((fph - rh) - fmh) - fml + fpl;
     rh *= __builtin_copysign(1, x);
     rl *= __builtin_copysign(1, x);
-    double e = 0.28e-18*rh, lb = rh + (rl - e), ub = rh + (rl + e);
+    double e = 0x1.c0ap-62*rh, lb = rh + (rl - e), ub = rh + (rl + e);
     if(lb == ub) return lb;
     th = as_exp_accurate( ax, t, th, tl, &tl);
     qh = as_exp_accurate(-ax,-t, qh, ql, &ql);
@@ -391,11 +413,16 @@ double cr_sinh(double x){
     rl = ((th-rh)-qh) - ql + tl;
   }
   rh = fasttwosum(rh, rl, &rl);
-  b64u64_u uh = {.f = rh}, ul = {.f = rl};
-  int64_t eh = (uh.u>>52)&0x7ff, el = (ul.u>>52)&0x7ff, ml = (ul.u + 8)&(~0ul>>12);
+  // b64u64_u uh = {.f = rh};
+  b64u64_u ul = {.f = rl};
+  // int64_t eh = (uh.u>>52)&0x7ff, el = (ul.u>>52)&0x7ff;
+  int64_t ml = (ul.u + 8)&(~0ul>>12);
   rh *= __builtin_copysign(1, x);
   rl *= __builtin_copysign(1, x);
   rh += rl;
-  if(__builtin_expect(ml<=16 || eh-el>103, 0)) return as_sinh_database(x, rh);
+  // fails with ml<=14 and ul.u + 7 above with x=0x1.c13876341b62ep-1 and rndz
+  // if(__builtin_expect(ml<=16 || eh-el>103, 0)) return as_sinh_database(x, rh);
+  // when ml<=16 is false, we never have eh-el>103
+  if(__builtin_expect(ml<=16, 0)) return as_sinh_database(x, rh);
   return rh;
 }

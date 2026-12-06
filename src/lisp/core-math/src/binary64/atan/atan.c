@@ -1,6 +1,6 @@
 /* Correctly-rounded arctangent of binary64 value.
 
-Copyright (c) 2023 Alexei Sibidanov.
+Copyright (c) 2023-2026 Alexei Sibidanov <sibid@uvic.ca>.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -26,7 +26,9 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -50,19 +52,17 @@ static inline double adddd(double xh, double xl, double ch, double cl, double *l
   return s;
 }
 
-static inline double muldd(double xh, double xl, double ch, double cl, double *l){
+static inline double muldd_acc(double xh, double xl, double ch, double cl, double *l){
   double ahlh = ch*xl, alhh = cl*xh, ahhh = ch*xh, ahhl = __builtin_fma(ch, xh, -ahhh);
   ahhl += alhh + ahlh;
-  ch = ahhh + ahhl;
-  *l = (ahhh - ch) + ahhl;
-  return ch;
+  return fasttwosum (ahhh, ahhl, l);
 }
 
 static double polydd(double xh, double xl, int n, const double c[][2], double *l){
   int i = n-1;
   double ch = c[i][0] + *l, cl = (c[i][0] - ch) + *l + c[i][1];
   while(--i>=0){
-    ch = muldd(xh,xl,ch,cl,&cl);
+    ch = muldd_acc(xh,xl,ch,cl,&cl);
     double th = ch + c[i][0], tl = (c[i][0] - th) + ch;
     ch = th;
     cl += tl + c[i][1];
@@ -72,6 +72,8 @@ static double polydd(double xh, double xl, int n, const double c[][2], double *l
 }
 
 // this table contains 129 entries
+// A[j][0] approximates tan(pi/256*j)
+// A[j][1] approximates atan(A[j][0]) - pi/256*j
 static const double A[][2] = {
   {0x0p+0, 0x0p+0}, {0x1.9224e047e368ep-7, 0x1.a3ca6c727c59dp-62},
   {0x1.92346247a91fp-6, 0x1.138b0ef96a186p-64}, {0x1.2dbaae9a05dbp-5, 0x1.36e7f8a3f5e42p-59},
@@ -140,6 +142,8 @@ static const double A[][2] = {
   {0,0}
 };
 
+// c[] is an array with coefficients of a crude piecewise quadratic
+// approximation of atan for a range reduction purpose (to determine index j)
 static const uint16_t c[31][3] = {
   {419, 81, 0}, {500, 81, 0}, {582, 163, 0}, {745, 163, 0}, {908, 326, 0}, {1234, 326, 0},
   {1559, 651, 0}, {2210, 650, 1}, {2860, 1299, 3}, {4156, 1293, 4}, {5444, 2569, 24},
@@ -174,10 +178,10 @@ static double __attribute__((cold,noinline)) as_atan_refine2(double x, double a)
     h = r*zmta;
     hl = __builtin_fma(r,zmta,-h) + rl*zmta;
   }
-  double h2l, h2 = muldd(h, hl, h, hl, &h2l), h4 = h2*h2;
-  double h3l, h3 = muldd(h, hl, h2, h2l, &h3l);
+  double h2l, h2 = muldd_acc(h, hl, h, hl, &h2l), h4 = h2*h2;
+  double h3l, h3 = muldd_acc(h, hl, h2, h2l, &h3l);
   double fl = h2*((cl[0] + h2*cl[1]) + h4*(cl[2] + h2*cl[3])), f = polydd(h2, h2l, 3, ch, &fl);
-  f = muldd(h3,h3l,f,fl,&fl);
+  f = muldd_acc(h3,h3l,f,fl,&fl);
   double ah, al, at;
   if(i==0){
     ah = h;
@@ -246,7 +250,8 @@ double cr_atan(double x){
     }
     double x2 = x*x, x3 = x*x2, x4 = x2*x2;
     double f = x3*((ch2[0] + x2*ch2[1]) + x4*(ch2[2] + x2*ch2[3]));
-    double ub = (f + f*0x4.8p-52) + x, lb = (f - f*0x2.8p-52) + x;
+    double epsp = f*0x1.6p-50, epsm = f*0x1.6p-51;
+    double ub = (f + epsp) + x, lb = (f - epsm) + x;
     if(__builtin_expect(ub == lb, 1)) return ub;
     return as_atan_refine2(x, ub);
   }

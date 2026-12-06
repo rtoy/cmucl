@@ -1,6 +1,6 @@
 /* Correctly rounded base-2 logarithm of binary64 values.
 
-Copyright (c) 2023 Alexei Sibidanov.
+Copyright (c) 2023-2026 Alexei Sibidanov <sibid@uvic.ca>.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -24,7 +24,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 #include <stdint.h>
 
 // Warning: clang also defines __GNUC__
@@ -50,19 +52,17 @@ static inline double adddd(double xh, double xl, double ch, double cl, double *l
   return s;
 }
 
-static inline double muldd(double xh, double xl, double ch, double cl, double *l){
+static inline double muldd_acc(double xh, double xl, double ch, double cl, double *l){
   double ahlh = ch*xl, alhh = cl*xh, ahhh = ch*xh, ahhl = __builtin_fma(ch, xh, -ahhh);
   ahhl += alhh + ahlh;
-  ch = ahhh + ahhl;
-  *l = (ahhh - ch) + ahhl;
-  return ch;
+  return fasttwosum (ahhh, ahhl, l);
 }
 
 static inline double polydd(double xh, double xl, int n, const double c[][2], double *l){
   int i = n-1;
   double ch = c[i][0] + *l, cl = ((c[i][0] - ch) + *l) + c[i][1];
   while(--i>=0){
-    ch = muldd(xh, xl, ch, cl, &cl);
+    ch = muldd_acc(xh, xl, ch, cl, &cl);
     double th = ch + c[i][0], tl = (c[i][0] - th) + ch;
     ch = th;
     cl += tl + c[i][1];
@@ -173,7 +173,7 @@ double cr_log2(double x){
   u64 j = (t.u + ((u64)B[i].c0<<33) + ((int64_t)B[i].c1*(d>>16)))>>(52-10);
   t.u |= (int64_t)0x3ff<<52;
   int i1 = j>>5, i2 = j&0x1f;
-  const double l2h = 0x1.71548p+0, l2l = -0x1.ad47a2f472159p-22;
+  static const double l2h = 0x1.71548p+0, l2l = -0x1.ad47a2f472159p-22;
   double r = r1[i1]*r2[i2];
   double o = r*t.f, dxl = __builtin_fma(r,t.f,-o), dxh = o - l2h, dx = dxh + dxl, dx2 = dx*dx;
   double f = dx2*((c[0] + dx*c[1]) + dx2*(c[2] + dx*c[3]));
@@ -181,7 +181,7 @@ double cr_log2(double x){
   double lh = lt + dxh, ll = (lt - lh) + dxh;
   ll += ((l1[i1][0] + l2[i2][0]) + dxl) + dxh*l2l;
   ll += f;
-  const double eps = 1.6e-22;
+  static const double eps = 2.64e-22;
   double lb = lh + (ll - eps), ub = lh + (ll + eps);
   if(__builtin_expect(lb==ub, 1)) return lb;
   return as_log2_refine(x, ub);
@@ -297,16 +297,16 @@ static double __attribute__((noinline)) as_log2_refine(double x, double a){
   xh = adddd(xh, xl, sh, sl, &xl);
   sl = xh*(cl[0] + xh*(cl[1] + xh*cl[2]));
   sh = polydd(xh, xl, 3, cy, &sl);
-  sh = muldd(xh, xl, sh, sl, &sl);
+  sh = muldd_acc(xh, xl, sh, sl, &sl);
   sh = adddd(sh, sl, L[1], L[2], &sl);
   double v2, v0 = fasttwosum(L[0], sh, &v2), v1 = fasttwosum(v2, sl, &v2);
   t.f = v1;
   if(__builtin_expect(!(t.u&(~(u64)0>>12)), 0)){
+    // even if t and v2 are always of the same sign here, leave it aligned with other functions
     b64u64_u w = {.f = v2};
-    if((w.u^t.u)>>63)
-      t.u--;
-    else
-      t.u++;
+    int64_t d = 2*((int64_t)(t.u^w.u)>>63) + 1;
+    // d=1 if t and v2 are of the same sign, d=-1 otherwise
+    t.u += d;
     v1 = t.f;
   }
   return v1 + v0;
