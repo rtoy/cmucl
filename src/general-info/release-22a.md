@@ -107,6 +107,11 @@ public domain.
     * #686: Add `-E` option to build.sh to control errno handling
     * #687: Simplify generation of errno files
     * #692: Need to search PATH to find executable
+    * #699: Fix bug in purify affecting sparc and ppc gencgc
+    * #701: git file-comment needs to close the process
+    * #703: Use POSIX grep and tar in scripts
+    * #710: `float` of a ratio misrounds when bits are shifted out of
+            the numerator
   * Other changes:
   * Improvements to the PCL implementation of CLOS:
   * Changes to building procedure:
