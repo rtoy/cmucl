@@ -3274,7 +3274,7 @@ friends is working.
 ;;;
 
 
-(declaim (ext:start-block bignum-truncate))
+(declaim (ext:start-block bignum-truncate burnikel-ziegler-truncate))
 ;;; BIGNUM-TRUNCATE-SINGLE-DIGIT -- Internal.
 ;;;
 ;;; This divides x by y when y is a single bignum digit.  BIGNUM-TRUNCATE fixes
@@ -3628,10 +3628,6 @@ friends is working.
 	   (type bignum-index start n depth)
 	   (type simple-vector divisors shifted)
 	   (type bignum-type truncate-x))
-  (when (typep a 'fixnum)
-    ;; A fixnum is less than any divisor.
-    (return-from burnikel-ziegler-leaf
-      (values 0 (if (zerop start) a 0))))
   (let* ((len-y (1+ n))
 	 ;; The length of the digits as a normalized bignum, which is
 	 ;; what BIGNUM-TRUNCATE passes to DO-TRUNCATE.

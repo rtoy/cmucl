@@ -85,6 +85,35 @@
 	      (assert-true (< -1 r y) x y)
 	      (assert-equal x (+ (* q y) r) x y))))))))
 
+(define-test burnikel-ziegler.tiny-cutoff
+  "Test Burnikel-Ziegler division with a cutoff of one bit, so that the
+  recursion goes down to divisors of one digit"
+  (:tag :bignum-tests)
+  (let ((rng (kernel::make-random-object :state (kernel:init-random-state)
+					 :rand 0
+					 :cached-p nil)))
+    (flet ((gen-bignum (bits)
+	     (let ((r (+ (random (ash 1 bits) rng) (ash 1 bits))))
+	       (if (zerop (random 2 rng))
+		   r
+		   (- r)))))
+      (dotimes (k 50)
+	(let* ((y-bits (+ 64 (random 1000 rng)))
+	       (x-bits (+ y-bits 64 (random 2000 rng))))
+	  (dolist (x-y (list (cons (gen-bignum x-bits) (gen-bignum y-bits))
+			     (cons (1- (ash 1 x-bits)) (1- (ash 1 y-bits)))))
+	    (destructuring-bind (x . y)
+		x-y
+	      (multiple-value-bind (q-classical r-classical)
+		  (let ((bignum::*burnikel-ziegler-cutoff*
+			  most-positive-fixnum))
+		    (truncate x y))
+		(multiple-value-bind (q r)
+		    (let ((bignum::*burnikel-ziegler-cutoff* 1))
+		      (truncate x y))
+		  (assert-equal q-classical q x y)
+		  (assert-equal r-classical r x y))))))))))
+
 (define-test hd-mult.random
   "Test bignum multiplier with random values"
   (:tag :bignum-tests)
