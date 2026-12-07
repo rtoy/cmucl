@@ -2308,6 +2308,9 @@ Not really.  It doesn't handle negative numbers very well and still
 needs work.  Having said that, I (RLT) think bignum-load-byte and
 friends is working.
 
+%DPB and %DEPOSIT-FIELD in numbers.lisp use %BIGNUM-DEPOSIT-BYTE for
+bignums.  The old BIGNUM-DEPOSIT-BYTE code is disabled.
+
 |#
 
 (defconstant maximum-fixnum-bits #+ibm-rt-pc 27 #-ibm-rt-pc 30)
@@ -2560,6 +2563,93 @@ friends is working.
 
 ;;;; DPB (deposit byte).  
 
+;;; %INTEGER-DIGIT-AT -- Internal.
+;;;
+;;; Return the DIGIT-SIZE bits of the integer X starting at bit POS.
+;;; Bits past the end of X are copies of its sign bit.
+;;;
+(declaim (inline %integer-digit-at))
+(defun %integer-digit-at (x pos)
+  (declare (type integer x)
+	   (type bit-index pos)
+	   (optimize (speed 3) (safety 0)))
+  (cond ((not (fixnump x))
+	 (let ((len (%bignum-length x)))
+	   (declare (type bignum-index len))
+	   (multiple-value-bind (q r)
+	       (truncate pos digit-size)
+	     (declare (type bit-index q))
+	     (flet ((digit (i)
+		      (declare (type bit-index i))
+		      (if (< i len)
+			  (%bignum-ref x i)
+			  (%sign-digit x len))))
+	       (declare (inline digit))
+	       (let ((lo (digit q)))
+		 (if (zerop r)
+		     lo
+		     (%logior (%digit-logical-shift-right lo r)
+			      (%ashl (digit (1+ q)) (- digit-size r)))))))))
+	((< pos digit-size)
+	 (ldb (byte digit-size 0) (ash x (- pos))))
+	((minusp x)
+	 all-ones-digit)
+	(t
+	 0)))
+
+;;; %BIGNUM-DEPOSIT-BYTE -- Internal.
+;;;
+;;; Return BIGNUM with the BYTE-LEN bits starting at bit BYTE-POS
+;;; replaced by the BYTE-LEN bits of NEW-BYTE starting at bit NEW-POS.
+;;; NEW-POS is 0 for DPB and BYTE-POS for DEPOSIT-FIELD.  Only the
+;;; result is allocated.
+;;;
+(defun %bignum-deposit-byte (new-byte new-pos byte-len byte-pos bignum)
+  (declare (type integer new-byte)
+	   (type bignum-type bignum)
+	   (type bit-index new-pos byte-len byte-pos)
+	   (optimize (speed 3) (safety 0)))
+  (let* ((bignum-len (%bignum-length bignum))
+	 (res-len (1+ (max bignum-len
+			   (ceiling (+ byte-pos byte-len) digit-size))))
+	 (res (%allocate-bignum res-len))
+	 (sign (%sign-digit bignum bignum-len)))
+    (declare (type bignum-index bignum-len res-len))
+    (bignum-replace res bignum)
+    (do ((i bignum-len (1+ i)))
+	((= i res-len))
+      (declare (type bignum-index i))
+      (setf (%bignum-ref res i) sign))
+    (multiple-value-bind (i bit)
+	(truncate byte-pos digit-size)
+      (declare (type bignum-index i)
+	       (type (mod #.digit-size) bit))
+      (let ((src new-pos)
+	    (left byte-len))
+	(declare (type bit-index src left))
+	(loop while (plusp left) do
+	  (let* ((n (min left (- digit-size bit)))
+		 (mask (%ashl (%make-ones n) bit)))
+	    (declare (type (integer 1 #.digit-size) n)
+		     (type bignum-element-type mask))
+	    (setf (%bignum-ref res i)
+		  (%logior (%logand (%bignum-ref res i) (%lognot mask))
+			   (%logand (%ashl (%integer-digit-at new-byte src) bit)
+				    mask)))
+	    (incf i)
+	    (setf bit 0)
+	    (incf src n)
+	    (decf left n)))))
+    (%normalize-bignum res res-len)))
+
+;;; BIGNUM-DEPOSIT-BYTE -- Public.
+;;;
+(defun bignum-deposit-byte (new-byte byte-spec bignum)
+  (declare (type bignum-type bignum))
+  (%bignum-deposit-byte new-byte 0 (byte-size byte-spec)
+			(byte-position byte-spec) bignum))
+
+#+nil
 (defun bignum-deposit-byte (new-byte byte-spec bignum)
   (declare (type bignum-type bignum))
   (let* ((byte-len (byte-size byte-spec))
@@ -2660,6 +2750,7 @@ friends is working.
 ;;; in as ones.  We call DEPOSIT-FIXNUM-DIGIT to grab what bits actually exist
 ;;; and to fill in the current result digit.
 ;;;
+#+nil
 (defun deposit-fixnum-bits (new-byte byte-len pos-digit pos-bits 
 			    end-digit end-bits result)
   (declare (type bignum-index pos-digit end-digit))
@@ -2715,6 +2806,7 @@ friends is working.
 ;;; sign.  It returns the new current result digit and how many bits already
 ;;; filled in the result digit.
 ;;;
+#+nil
 (defun deposit-fixnum-digit (new-byte-digit byte-len pos-digit pos-bits
 			     other-bits result next-digit-bits-needed)
   (declare (type bignum-index pos-digit)
@@ -2801,6 +2893,7 @@ friends is working.
 ;;; after after pos-bits; DEPOSIT-UNALIGNED-BIGNUM-BITS expects at least one
 ;;; digit boundary crossing.
 ;;;
+#+nil
 (defun deposit-bignum-bits (bignum-byte byte-len pos-digit pos-bits 
 			    end-digit end-bits result)
   (declare (type bignum-index pos-digit end-digit))
@@ -2832,6 +2925,7 @@ friends is working.
 ;;; end-digit element of result.  The loop termination code takes care of
 ;;; picking up the last digit's bits or filling in virtual negative sign bits.
 ;;;
+#+nil
 (defun deposit-aligned-bignum-bits (bignum-byte pos-digit end-digit end-bits
 				    result)
   (declare (type bignum-index pos-digit end-digit))
@@ -2872,6 +2966,7 @@ friends is working.
 ;;;
 ;;; This assumes at least one digit crossing.
 ;;;
+#+nil
 (defun deposit-unaligned-bignum-bits (bignum-byte pos-digit pos-bits
 				      end-digit end-bits result)
   (declare (type bignum-index pos-digit end-digit))

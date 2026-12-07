@@ -1618,14 +1618,18 @@ significant bit of INTEGER is bit 0."
   (logand integer (ash (1- (ash 1 size)) posn)))
 
 (defun %dpb (newbyte size posn integer)
-  (let ((mask (1- (ash 1 size))))
-    (logior (logand integer (lognot (ash mask posn)))
-	    (ash (logand newbyte mask) posn))))
+  (if (typep integer 'fixnum)
+      (let ((mask (1- (ash 1 size))))
+	(logior (logand integer (lognot (ash mask posn)))
+		(ash (logand newbyte mask) posn)))
+      (bignum::%bignum-deposit-byte newbyte 0 size posn integer)))
 
 (defun %deposit-field (newbyte size posn integer)
-  (let ((mask (ash (ldb (byte size 0) -1) posn)))
-    (logior (logand newbyte mask)
-	    (logand integer (lognot mask)))))
+  (if (typep integer 'fixnum)
+      (let ((mask (ash (ldb (byte size 0) -1) posn)))
+	(logior (logand newbyte mask)
+		(logand integer (lognot mask))))
+      (bignum::%bignum-deposit-byte newbyte posn size posn integer)))
 
 
 ;;;; Boole:
