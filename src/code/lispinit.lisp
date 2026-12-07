@@ -472,13 +472,15 @@
 ;;; is disabled by default. Joe User can explicitly enable them
 ;;; if desired.
 
-;;; Set the :core-math feature according to whether the C runtime
-;;; uses core-math for the special functions.
+;;; Set the :core-math/:openlibm feature according to whether the C
+;;; runtime uses core-math or openlibm for the special functions.
 (defun math-lib-init ()
-  (setf *features*
-	(if (zerop (alien:extern-alien "lisp_core_math" c-call:int))
-	    (remove :core-math *features*)
-	    (adjoin :core-math *features*))))
+  ;; Remove any old values, just in case.
+  (setf *features* (remove :openlibm (remove :core-math *features*)))
+  (push (if (zerop (alien:extern-alien "lisp_core_math" c-call:int))
+	    :openlibm
+	    :core-math)
+	*features*))
 
 (defun reinit ()
   (without-interrupts
