@@ -2308,9 +2308,6 @@ Not really.  It doesn't handle negative numbers very well and still
 needs work.  Having said that, I (RLT) think bignum-load-byte and
 friends is working.
 
-%DPB and %DEPOSIT-FIELD in numbers.lisp use %BIGNUM-DEPOSIT-BYTE for
-bignums.  The old BIGNUM-DEPOSIT-BYTE code is disabled.
-
 |#
 
 (defconstant maximum-fixnum-bits #+ibm-rt-pc 27 #-ibm-rt-pc 30)
@@ -2574,27 +2571,41 @@ bignums.  The old BIGNUM-DEPOSIT-BYTE code is disabled.
 	   (type bit-index pos)
 	   (optimize (speed 3) (safety 0)))
   (cond ((not (fixnump x))
+	 ;; X is bignum
 	 (let ((len (%bignum-length x)))
 	   (declare (type bignum-index len))
-	   (multiple-value-bind (q r)
+	   ;; Find the digit index and the bit within the digit.
+	   (multiple-value-bind (digit-posn bit-posn)
 	       (truncate pos digit-size)
-	     (declare (type bit-index q))
-	     (flet ((digit (i)
+	     (flet ((get-digit (i)
+		      ;; Extract the digit from X at position I.  If
+		      ;; we're past the end of X, return the sign
+		      ;; bits.
 		      (declare (type bit-index i))
 		      (if (< i len)
 			  (%bignum-ref x i)
 			  (%sign-digit x len))))
-	       (declare (inline digit))
-	       (let ((lo (digit q)))
-		 (if (zerop r)
-		     lo
-		     (%logior (%digit-logical-shift-right lo r)
-			      (%ashl (digit (1+ q)) (- digit-size r)))))))))
+	       (declare (inline get-digit))
+	       ;; If BIT-POSN is zero, just get the whole digit at
+	       ;; DIGIT-POSN.  If not, we need to merge the bits from
+	       ;; position DIGIT-POSN with the bits from DIGIT-POSN +
+	       ;; 1.
+	       (let ((low-digit (get-digit digit-posn)))
+		 (if (zerop bit-posn)
+		     low-digit
+		     (%logior (%digit-logical-shift-right low-digit bit-posn)
+			      (%ashl (get-digit (1+ digit-posn))
+				     (- digit-size bit-posn)))))))))
 	((< pos digit-size)
-	 (ldb (byte digit-size 0) (ash x (- pos))))
+	 ;; X is a fixnum and we want a part of it.
+	 (logand (ash x (- pos)) all-ones-digit))
 	((minusp x)
+	 ;; X is a fixnum and negative, but POS is beyond the fixnum,
+	 ;; so just return the sign (all ones).
 	 all-ones-digit)
 	(t
+	 ;; X is a positive fixnum and POS is beyond the fixnum, so
+	 ;; it's just all zeros.
 	 0)))
 
 ;;; %BIGNUM-DEPOSIT-BYTE -- Internal.
@@ -2610,33 +2621,44 @@ bignums.  The old BIGNUM-DEPOSIT-BYTE code is disabled.
 	   (type bit-index new-pos byte-len byte-pos)
 	   (optimize (speed 3) (safety 0)))
   (let* ((bignum-len (%bignum-length bignum))
+	 ;; Allocate enough space to hold the largest possible result
+	 ;; with one extra in case we need the sign digit.
 	 (res-len (1+ (max bignum-len
-			   (ceiling (+ byte-pos byte-len) digit-size))))
+			   (ceiling (+ byte-pos byte-len)
+				    digit-size))))
 	 (res (%allocate-bignum res-len))
 	 (sign (%sign-digit bignum bignum-len)))
     (declare (type bignum-index bignum-len res-len))
+    ;; Copy all the bits of BIGNUM to RES.  We'll be modifying RES as
+    ;; needed.
     (bignum-replace res bignum)
+    ;; Fill in the remaining part of RES with the sign of BIGNUM.
     (do ((i bignum-len (1+ i)))
 	((= i res-len))
       (declare (type bignum-index i))
       (setf (%bignum-ref res i) sign))
-    (multiple-value-bind (i bit)
+    (multiple-value-bind (res-posn bit)
 	(truncate byte-pos digit-size)
-      (declare (type bignum-index i)
+      (declare (type bignum-index res-posn)
 	       (type (mod #.digit-size) bit))
       (let ((src new-pos)
 	    (left byte-len))
 	(declare (type bit-index src left))
+	;; Copy NEW-BYTE to RES.  Extract appropriate pieces from
+	;; NEW-BYTE and place it into the the full digit of RES.
 	(loop while (plusp left) do
 	  (let* ((n (min left (- digit-size bit)))
 		 (mask (%ashl (%make-ones n) bit)))
 	    (declare (type (integer 1 #.digit-size) n)
 		     (type bignum-element-type mask))
-	    (setf (%bignum-ref res i)
-		  (%logior (%logand (%bignum-ref res i) (%lognot mask))
-			   (%logand (%ashl (%integer-digit-at new-byte src) bit)
+	    (setf (%bignum-ref res res-posn)
+		  (%logior (%logand (%bignum-ref res res-posn)
+				    (%lognot mask))
+			   (%logand (%ashl (%integer-digit-at new-byte src)
+					   bit)
 				    mask)))
-	    (incf i)
+	    (incf res-posn)
+	    ;; Partial part of RES is done.  We operate on whole digits now.
 	    (setf bit 0)
 	    (incf src n)
 	    (decf left n)))))
