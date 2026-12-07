@@ -1,6 +1,8 @@
 # -*- Mode: makefile -*-
 include Config.x86_common
 
+MATH_LIB = core-math
+
 # We want errno support because we used to have that.
 CORE_MATH = -DCORE_MATH_SUPPORT_ERRNO
 
