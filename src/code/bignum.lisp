@@ -2644,24 +2644,50 @@ friends is working.
       (let ((src new-pos)
 	    (left byte-len))
 	(declare (type bit-index src left))
-	;; Copy NEW-BYTE to RES.  Extract appropriate pieces from
-	;; NEW-BYTE and place it into the the full digit of RES.
-	(loop while (plusp left) do
-	  (let* ((n (min left (- digit-size bit)))
-		 (mask (%ashl (%make-ones n) bit)))
-	    (declare (type (integer 1 #.digit-size) n)
-		     (type bignum-element-type mask))
-	    (setf (%bignum-ref res res-posn)
-		  (%logior (%logand (%bignum-ref res res-posn)
-				    (%lognot mask))
-			   (%logand (%ashl (%integer-digit-at new-byte src)
-					   bit)
-				    mask)))
+	;; Copy NEW-BYTE to RES.  DEPOSIT-BITS replaces NBITS bits of
+	;; the digit of RES at RES-POSN, starting at bit SHIFT, with
+	;; bits of NEW-BYTE starting at SRC.  A full digit is just
+	;; stored, and a SHIFT of 0 needs no shifting.
+	(macrolet ((deposit-bits (nbits shift)
+		     ;; Special cases for shift = 0, optimizing away
+		     ;; %ashl that shifts by 0.
+		     (let ((digit (if (eql shift 0)
+				      '(%integer-digit-at new-byte src)
+				      `(%ashl (%integer-digit-at new-byte src)
+					      ,shift))))
+		       (cond
+			((eq nbits 'digit-size)
+			 ;; If NBITS = 'DIGIT-SIZE, we can do a whole
+			 ;; digit setf.
+			 `(setf (%bignum-ref res res-posn) ,digit))
+			(t
+			 ;; Otherwise, we need to extract parts of the
+			 ;; RES and merge in the digit from NEW-BYTE.
+			 `(let ((mask ,(if (eql shift 0)
+					   `(%make-ones ,nbits)
+					   `(%ashl (%make-ones ,nbits) ,shift))))
+			    (declare (type bignum-element-type mask))
+			    (setf (%bignum-ref res res-posn)
+				  (%logior (%logand (%bignum-ref res res-posn)
+						    (%lognot mask))
+					   (%logand ,digit mask)))))))))
+	  ;; The partial digit of RES where the field starts.
+	  (unless (or (zerop bit) (zerop left))
+	    (let ((n (min left (- digit-size bit))))
+	      (declare (type (integer 1 #.digit-size) n))
+	      (deposit-bits n bit)
+	      (incf res-posn)
+	      (incf src n)
+	      (decf left n)))
+	  ;; The full digits of RES.
+	  (loop while (>= left digit-size) do
+	    (deposit-bits digit-size 0)
 	    (incf res-posn)
-	    ;; Partial part of RES is done.  We operate on whole digits now.
-	    (setf bit 0)
-	    (incf src n)
-	    (decf left n)))))
+	    (incf src digit-size)
+	    (decf left digit-size))
+	  ;; The partial digit of RES where the field ends.
+	  (when (plusp left)
+	    (deposit-bits left 0)))))
     (%normalize-bignum res res-len)))
 
 ;;; BIGNUM-DEPOSIT-BYTE -- Public.
