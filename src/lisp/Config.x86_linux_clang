@@ -1,6 +1,8 @@
 # -*- Mode: makefile -*-
 include Config.x86_common
 
+MATH_LIB = core-math
+
 CC = clang
 CPPFLAGS += -m32 -D__NO_CTYPE
 # -ftrapping-math so flag-raising idioms like 1.0-tiny aren't

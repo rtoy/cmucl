@@ -60,6 +60,16 @@ extern float cr_log2f(float);
 #include "openlibm_math.h"
 #endif
 
+/*
+ * Non-zero if the special functions use core-math.  Used by
+ * core-math-p in Lisp.
+ */
+#ifdef FEATURE_CORE_MATH
+int lisp_core_math = 1;
+#else
+int lisp_core_math = 0;
+#endif
+
 
 /*
  * Wrappers for the special functions
