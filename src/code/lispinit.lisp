@@ -401,7 +401,6 @@
   (setf *type-system-initialized* t)
 
   (print-and-call os-init)
-  (print-and-call math-lib-init)
   (print-and-call filesys-init)
 
   (print-and-call reader-init)
@@ -472,21 +471,10 @@
 ;;; is disabled by default. Joe User can explicitly enable them
 ;;; if desired.
 
-;;; Set the :core-math/:openlibm feature according to whether the C
-;;; runtime uses core-math or openlibm for the special functions.
-(defun math-lib-init ()
-  ;; Remove any old values, just in case.
-  (setf *features* (remove :openlibm (remove :core-math *features*)))
-  (push (if (zerop (alien:extern-alien "lisp_core_math" c-call:int))
-	    :openlibm
-	    :core-math)
-	*features*))
-
 (defun reinit ()
   (without-interrupts
    (without-gcing
     (os-init)
-    (math-lib-init)
     (stream-reinit)
     (kernel::signal-init)
     (gc-init)

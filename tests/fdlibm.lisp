@@ -273,14 +273,18 @@
     (:tag :fdlibm)
   (assert-error 'floating-point-invalid-operation
 		(%fun (%float -2)))
-  (assert-error #-core-math 'floating-point-overflow
-		#+core-math 'division-by-zero
+  (assert-error (if (kernel::core-math-p)
+		    'division-by-zero
+		    'floating-point-overflow)
 		(%fun (%float -1)))
   (assert-true (ext:float-nan-p (%fun +qnan+)))
-  (ext:with-float-traps-masked (#-core-math :overflow
-				#+core-math :divide-by-zero)
-    (assert-equal +negative-infinity+
-		  (%fun (%float -1))))
+  (if (kernel::core-math-p)
+      (ext:with-float-traps-masked (:divide-by-zero)
+	(assert-equal +negative-infinity+
+		      (%fun (%float -1))))
+      (ext:with-float-traps-masked (:overflow)
+	(assert-equal +negative-infinity+
+		      (%fun (%float -1)))))
   (ext:with-float-traps-masked (:invalid)
     (assert-true (ext:float-nan-p (%fun +snan+))))
   ;; log1p(x) = x for |x| < 2^-54, signaling inexact except for x = 0.
@@ -468,14 +472,16 @@
   ;; acosh(1.5) = log((sqrt(5)+3)/2, case 1 < x < 2
   (assert-eql 0.9624236501192069d0 (acosh 1.5d0))
   ;; acosh(4) = log(sqrt(15)+4), case 2 < x < 2^28
-  (assert-eql #-core-math 2.0634370688955608d0
-	      #+core-math 2.0634370688955603d0
+  (assert-eql (if (kernel::core-math-p)
+		  2.0634370688955603d0
+		  2.0634370688955608d0)
 	      (acosh 4d0))
   ;; acosh(2^50), case 2^28 < x
   (assert-eql 35.35050620855721d0 (acosh (scale-float 1d0 50)))
   ;; No overflow for most positive
-  (assert-eql #-core-math 710.4758600739439d0
-	      #+core-math 710.475860073944d0
+  (assert-eql (if (kernel::core-math-p)
+		  710.475860073944d0
+		  710.4758600739439d0)
 	      (acosh most-positive-double-float)))
 
 (define-test acoshf-basic-tests
@@ -520,11 +526,13 @@
     (assert-eql -20.101268236238415d0 (asinh (- x))))
   (let ((x most-positive-double-float))
     ;; No overflow for most-positive-double-float
-    (assert-eql #-core-math 710.4758600739439d0
-		#+core-math 710.475860073944d0
+    (assert-eql (if (kernel::core-math-p)
+		    710.475860073944d0
+		    710.4758600739439d0)
 		(asinh x))
-    (assert-eql #-core-math -710.4758600739439d0
-		#+core-math -710.475860073944d0
+    (assert-eql (if (kernel::core-math-p)
+		    -710.475860073944d0
+		    -710.4758600739439d0)
 		(asinh (- x)))))
 
 (define-test asinhf-basic-tests
@@ -628,11 +636,13 @@
     (assert-eql 2.1474836479999983d9 (cosh (- x))))
   ;; cosh(710.4758600739439), case log(maxdouble) <= |x| <= overflowthreshold
   (let ((x 710.4758600739439d0))
-    (assert-eql #+core-math 1.7976931348621744d308
-		#-core-math 1.7976931348621746d308
+    (assert-eql (if (kernel::core-math-p)
+		    1.7976931348621744d308
+		    1.7976931348621746d308)
 		(cosh x))
-    (assert-eql #+core-math 1.7976931348621744d308
-		#-core-math 1.7976931348621746d308
+    (assert-eql (if (kernel::core-math-p)
+		    1.7976931348621744d308
+		    1.7976931348621746d308)
 		(cosh (- x)))))
 
 (define-test coshf-basic-tests
@@ -806,8 +816,9 @@
 		max-value y))
 	(setf x (* x 1.4d0))))
     (assert-true (< max-value
-		    #-core-math 1.77635684d-15
-		    #+core-math 1.42108548d-14)
+		    (if (kernel::core-math-p)
+			1.42108548d-14
+			1.77635684d-15))
 		 max-value
 		 worst-x))
   ;; |exp(log(x)) - x|/x < 5.6766649d-14, x = 1.4^k, 0 <= k < 2000
@@ -923,8 +934,9 @@
     (assert-eql (- y) (sinh -100d0)))
   ;; sinh(710....), no overflow, case |x| in [log(maxdouble), overflowthreshold]
   (let ((x 710.4758600739439d0)
-	(y #+core-math 1.7976931348621744d308
-	   #-core-math 1.7976931348621746d308))
+	(y (if (kernel::core-math-p)
+	       1.7976931348621744d308
+	       1.7976931348621746d308)))
     (assert-eql y (sinh x))
     (assert-eql (- y) (sinh (- x))))
   ;; sinh(710.475860073944), overflow, case |x| > ovfthreshold]
@@ -1181,42 +1193,41 @@
     (:tag :fdlibm)
   ;; std::pow says 1^exp is 1 for any exp, including NaN.  (-1)^(+/-inf)
   ;; is 1.  No errors signaled.
-  #+core-math
-  (progn
-    (assert-equal 1d0
-		  (kernel:%pow 1d0 ext:double-float-positive-infinity))
-    (assert-equal 1d0
-		  (kernel:%pow 1d0 ext:double-float-negative-infinity))
-    (assert-equal 1d0
-		  (kernel:%pow 1d0 *qnan*))
-    (assert-equal 1d0
-		  (kernel:%pow -1d0 ext:double-float-positive-infinity))
-    (assert-equal 1d0
-		  (kernel:%pow -1d0 ext:double-float-negative-infinity)))
-  #-core-math
-  ;; +-1 ^ +-inf is NaN.
-  ;;
-  ;; But the implementation signals invalid operation, so we need to
-  ;; check for that.
-  ;;
-  (progn
-  (assert-error 'floating-point-invalid-operation
-		(kernel:%pow 1d0 ext:double-float-positive-infinity))
-  (assert-error 'floating-point-invalid-operation
-		(kernel:%pow 1d0 ext:double-float-negative-infinity))
-  (assert-error 'floating-point-invalid-operation
-		(kernel:%pow -1d0 ext:double-float-positive-infinity))
-  (assert-error 'floating-point-invalid-operation
-		(kernel:%pow -1d0 ext:double-float-negative-infinity))
-  (ext:with-float-traps-masked (:invalid)
-    (assert-true (ext:float-nan-p
-		  (kernel:%pow 1d0 ext:double-float-positive-infinity)))
-    (assert-true (ext:float-nan-p
-		  (kernel:%pow 1d0 ext:double-float-negative-infinity)))
-    (assert-true (ext:float-nan-p
-		  (kernel:%pow -1d0 ext:double-float-positive-infinity)))
-    (assert-true (ext:float-nan-p
-		  (kernel:%pow -1d0 ext:double-float-negative-infinity))))))
+  (if (kernel::core-math-p)
+      (progn
+	(assert-equal 1d0
+		      (kernel:%pow 1d0 ext:double-float-positive-infinity))
+	(assert-equal 1d0
+		      (kernel:%pow 1d0 ext:double-float-negative-infinity))
+	(assert-equal 1d0
+		      (kernel:%pow 1d0 *qnan*))
+	(assert-equal 1d0
+		      (kernel:%pow -1d0 ext:double-float-positive-infinity))
+	(assert-equal 1d0
+		      (kernel:%pow -1d0 ext:double-float-negative-infinity)))
+      ;; +-1 ^ +-inf is NaN.
+      ;;
+      ;; But the implementation signals invalid operation, so we need to
+      ;; check for that.
+      ;;
+      (progn
+	(assert-error 'floating-point-invalid-operation
+		      (kernel:%pow 1d0 ext:double-float-positive-infinity))
+	(assert-error 'floating-point-invalid-operation
+		      (kernel:%pow 1d0 ext:double-float-negative-infinity))
+	(assert-error 'floating-point-invalid-operation
+		      (kernel:%pow -1d0 ext:double-float-positive-infinity))
+	(assert-error 'floating-point-invalid-operation
+		      (kernel:%pow -1d0 ext:double-float-negative-infinity))
+	(ext:with-float-traps-masked (:invalid)
+	  (assert-true (ext:float-nan-p
+			(kernel:%pow 1d0 ext:double-float-positive-infinity)))
+	  (assert-true (ext:float-nan-p
+			(kernel:%pow 1d0 ext:double-float-negative-infinity)))
+	  (assert-true (ext:float-nan-p
+			(kernel:%pow -1d0 ext:double-float-positive-infinity)))
+	  (assert-true (ext:float-nan-p
+			(kernel:%pow -1d0 ext:double-float-negative-infinity)))))))
 
 (define-test %pow.case.10
     (:tag :fdlibm)
