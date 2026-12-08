@@ -2,6 +2,9 @@
 
 include Config.x86_common
 
+# Use openlibm for special functions.
+MATH_LIB = openlibm
+
 # Stock clang (and cc) on MacOS doesn't compile openlibm to handle FP
 # exceptions the way we want.  Exceptions aren't signaled.
 #
