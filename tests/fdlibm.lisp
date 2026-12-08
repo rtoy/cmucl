@@ -278,13 +278,14 @@
 		    'floating-point-overflow)
 		(%fun (%float -1)))
   (assert-true (ext:float-nan-p (%fun +qnan+)))
-  (if (kernel::core-math-p)
-      (ext:with-float-traps-masked (:divide-by-zero)
-	(assert-equal +negative-infinity+
-		      (%fun (%float -1))))
-      (ext:with-float-traps-masked (:overflow)
-	(assert-equal +negative-infinity+
-		      (%fun (%float -1)))))
+  (macrolet ((check (form)
+	       `(if (kernel::core-math-p)
+		    (ext:with-float-traps-masked (:divide-by-zero)
+		      ,form)
+		    (ext:with-float-traps-masked (:overflow)
+		      ,form))))
+    (check (assert-equal +negative-infinity+
+			 (%fun (%float -1)))))
   (ext:with-float-traps-masked (:invalid)
     (assert-true (ext:float-nan-p (%fun +snan+))))
   ;; log1p(x) = x for |x| < 2^-54, signaling inexact except for x = 0.
@@ -489,11 +490,12 @@
   ;; acosh(1) = 0
   (assert-eql 0f0 (acosh 1f0))
   ;; acosh(1.5) = log((sqrt(5)+3)/2, case 1 < x < 2
-  (assert-eql (log (/ (+ (sqrt 5) 3) 2))
+  (assert-eql (if (kernel::core-math-p)
+		  0.9624236
+		  0.9624237)
 	      (acosh 1.5f0))
   ;; acosh(4) = log(sqrt(15)+4), case 2 < x < 2^28
-  (assert-eql (log (+ 4 (sqrt 15)))
-	      (acosh 4f0))
+  (assert-eql 2.063437 (acosh 4f0))
   ;; acosh(2^50), case 2^28 < x
   (assert-eql 35.350506 (acosh (scale-float 1f0 50)))
   ;; No overflow for most positive
@@ -524,16 +526,13 @@
     ;; Case 2^28 > |x|
     (assert-eql 20.101268236238415d0 (asinh x))
     (assert-eql -20.101268236238415d0 (asinh (- x))))
-  (let ((x most-positive-double-float))
+  (let ((x most-positive-double-float)
+	(y (if (kernel::core-math-p)
+	       710.475860073944d0
+	       710.4758600739439d0)))
     ;; No overflow for most-positive-double-float
-    (assert-eql (if (kernel::core-math-p)
-		    710.475860073944d0
-		    710.4758600739439d0)
-		(asinh x))
-    (assert-eql (if (kernel::core-math-p)
-		    -710.475860073944d0
-		    -710.4758600739439d0)
-		(asinh (- x)))))
+    (assert-eql y (asinh x))
+    (assert-eql (- y) (asinh (- x)))))
 
 (define-test asinhf-basic-tests
     (:tag :fdlibm)
@@ -591,21 +590,22 @@
   ;;
   ;; So if 1 + x^2/3 = 1, atanh(x) = x, roughly.  This happens when
   ;; x^2/3 < single-float-epsilon or x < 4.22e-4.
-  (let ((x (scale-float 1f0 -12)))
-    (assert-eql x (atanh x))
-    (assert-eql (- x) (atanh (- x))))
+  (let ((x (scale-float 1f0 -12))
+	(y (if (kernel::core-math-p)
+	       (scale-float 1f0 -12)
+	       2.4414065e-4)))
+    (assert-eql y (atanh x))
+    (assert-eql (- y) (atanh (- x))))
   ;; atanh(0.25) = log(5/3)/2, |x| < 0.5
-  ;; There's no guarantee that atanh(1/4) = log(5/3)2 in floating
-  ;; point, but it's true in this case with fdlibm)
   (let ((x 0.25f0)
-	(y (/ (log 5/3) 2)))
+	(y 0.25541282))
     (assert-eql y (atanh x))
     (assert-eql (- y) (atanh (- x))))
   ;; atanh(0.75) = log(7)/2, 0.5 < |x| < 1
-  ;; There's no guarantee that atanh(3/4) = log(7)2 in floating
-  ;; point, but it's true in this case with fdlibm
   (let ((x 0.75f0)
-	(y (/ (log 7) 2)))
+	(y (if (kernel::core-math-p)
+	       0.97295505
+	       0.9729551)))
     (assert-eql y (atanh x))
     (assert-eql (- y) (atanh (- x)))))
 
@@ -635,15 +635,12 @@
     (assert-eql 2.1474836479999983d9 (cosh x))
     (assert-eql 2.1474836479999983d9 (cosh (- x))))
   ;; cosh(710.4758600739439), case log(maxdouble) <= |x| <= overflowthreshold
-  (let ((x 710.4758600739439d0))
-    (assert-eql (if (kernel::core-math-p)
-		    1.7976931348621744d308
-		    1.7976931348621746d308)
-		(cosh x))
-    (assert-eql (if (kernel::core-math-p)
-		    1.7976931348621744d308
-		    1.7976931348621746d308)
-		(cosh (- x)))))
+  (let ((x 710.4758600739439d0)
+	(y (if (kernel::core-math-p)
+	       1.7976931348621744d308
+	       1.7976931348621746d308)))
+    (assert-eql y (cosh x))
+    (assert-eql y (cosh (- x)))))
 
 (define-test coshf-basic-tests
     (:tag :fdlibm)
@@ -667,10 +664,12 @@
     (assert-eql y (cosh x) x)
     (assert-eql y (cosh (- x)) x))
   ;; cosh(710.4758600739439), case log(maxdouble) <= |x| <= overflowthreshold
-  (let ((x 89.415985))
-    (assert-eql 3.4028196e38 (cosh x) x)
-    (assert-eql 3.4028196e38
-		(cosh (- x)) x)))
+  (let ((x 89.415985)
+	(y (if (kernel::core-math-p)
+	       3.4028196e38
+	       3.4028198e38)))
+    (assert-eql y (cosh x) x)
+    (assert-eql y (cosh (- x)) x)))
 
 (define-test exp-basic-tests
     (:tag :fdlibm)
@@ -969,7 +968,9 @@
     (assert-eql (- y) (sinh (- x))))
   ;; sinh(89.415....), no overflow
   (let ((x (ext:read-hex-float "0x1.65a9f8p+6f"))
-	(y 3.4028196e38))
+	(y (if (kernel::core-math-p)
+	       3.4028196e38
+	       3.4028198e38)))
     (assert-eql y (sinh x))
     (assert-eql (- y) (sinh (- x))))
   ;; sinh(89.41599), overflow, case |x| > ovfthreshold]
