@@ -30,7 +30,8 @@ REM_PIO2 = \
 	$(OPENLIBM_DIR)/k_rem_pio2.c
 
 # Config selects the library for the special functions by setting
-# MATH_LIB to core-math or openlibm.
+# MATH_LIB to core-math or openlibm.  Default to openlibm if it's not
+# set.
 MATH_LIB ?= openlibm
 
 ifeq ($(MATH_LIB),core-math)
