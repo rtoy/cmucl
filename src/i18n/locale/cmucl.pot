@@ -5265,10 +5265,6 @@ msgid "exp(x) - 1"
 msgstr ""
 
 #: src/code/irrat-dd.lisp
-msgid "396 (hex) digits of 2/pi"
-msgstr ""
-
-#: src/code/irrat-dd.lisp
 msgid "Overflow"
 msgstr ""
 
