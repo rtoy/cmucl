@@ -30,3 +30,6 @@ CFLAGS += -O -Wall
 DEPEND_FLAGS = -MM
 ASFLAGS = -g -traditional-cpp $(AS_V8PLUS)
 OS_LINK_FLAGS += -Wl,-M,/usr/lib/ld/map.noexstk
+
+# How to dump macro definitions.
+CPP_DUMP_MACROS ?= $(CC) -E -dM -

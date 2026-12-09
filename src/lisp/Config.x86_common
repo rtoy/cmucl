@@ -116,3 +116,6 @@ OS_SRC = os-common.c
 
 NM = nm -gp
 DEPEND_FLAGS = -MM
+
+# How to dump macro definitions.
+CPP_DUMP_MACROS ?= $(CC) -E -dM -

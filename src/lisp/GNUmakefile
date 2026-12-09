@@ -24,8 +24,7 @@ include Config
 
 # Commands used to dump the macros defined in errno.h and to
 # preprocess its input.  The defaults work for gcc and clang.
-ERRNO_DUMP_MACROS ?= $(CC) -E -dM -
-ERRNO_PREPROCESS ?= $(CC) -E -P -
+#CPP_DUMP_MACROS ?= $(CC) -E -dM -
 
 # Need rem_pio2 routines because double-double routines need these for
 # pi reduction.  This is independent of whether we are using core-math
@@ -126,19 +125,41 @@ internals.h internals.inc:
 # Create DEFCONSTANT forms for the errno values defined in errno.h.
 # The results are sorted in ascending numerical order and aliases
 # follow the original definition.  Used by bin/create-errno.sh.
-errno-defs.lisp:
-	{ echo "#include <errno.h>"; \
-	  echo "#include <errno.h>" | $(ERRNO_DUMP_MACROS) | \
-	    awk '/^#define[ \t]+E[A-Z0-9]+[ \t]/ { printf "\"%s\" %s\n", $$2, $$2 }'; } | \
-	$(ERRNO_PREPROCESS) | \
-	awk '/^"E[A-Z0-9]+"[ \t]+[0-9]+$$/ { gsub(/"/, "", $$1); print $$1, $$2 }' | \
-	LC_ALL=C sort -k2,2n -k1,1 | \
-	awk '{ printf "(defconstant %s %d)\n", $$1, $$2 }' > $@
+
+# Create C program that prints out the defconstant expressions we
+# want.  The awk program takes the output of the preprocessor and
+# finds all the entries that look like "#define E..." and extracts the
+# name.  This gets converted to a printf that prints "(defconstant "
+# followed by the name and the actual value and a closing paren.
+#
+# It's an error if some Config doesn't define CPP_DUMP_MACROS.
+errno-defs.c :
+	$(if $(CPP_DUMP_MACROS),,$(error CPP_DUMP_MACROS must be defined in Config))
+	@{ echo '#include <stdio.h>'; \
+	  echo '#include <errno.h>'; \
+	  echo 'int main(void) {'; \
+	  echo '#include <errno.h>' | $(CPP_DUMP_MACROS) | \
+	    awk '/^#define[ \t]+E[A-Z0-9]+[ \t]/ { printf "  printf(\"(defconstant %%s %%d)\\n\", \"%s\", %s);\n", $$2, $$2 }'; \
+	  echo '  return 0;'; \
+	  echo '}'; } > $@
+
+errno-defs : errno-defs.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o errno-defs errno-defs.c
+
+# Use the generated errno-defs program to get all the errno values
+# which look like "(defconstant EAGAIN n)".
+#
+# We sort these numerically (-k3,3n) by the third file (value) and
+# break ties by the second field (-k2,2).  Then aliases with the same
+# value always come in the same order.
+errno-defs.lisp: errno-defs
+	./errno-defs | LC_ALL=C sort -k3,3n -k2,2 > $@
+	$(RM) errno-defs errno-defs.c
 
 .PHONY : errno-defs.lisp
 
 clean:
-	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a
+	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a errno-defs errno-defs.c
 	echo 'Map file for lisp version 0' > lisp.nm
 
 depend: Depends

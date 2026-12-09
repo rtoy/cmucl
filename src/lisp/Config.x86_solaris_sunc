@@ -14,6 +14,5 @@ OS_SRC = solaris-os.c os-common.c undefineds.c elf.c
 OS_LINK_FLAGS=
 OS_LIBS= -lsocket -lnsl -ldl -lrt
 
-# Sun C doesn't support -dM.
-ERRNO_DUMP_MACROS = $(CC) -E -xdumpmacros=defs - 2>&1 >/dev/null
-ERRNO_PREPROCESS = $(CC) -E -
+# How to dump macro definitions
+CPP_DUMP_MACROS = $(CC) -E -xdumpmacros=defs - 2>&1 >/dev/null
