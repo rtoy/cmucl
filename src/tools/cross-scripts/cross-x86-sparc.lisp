@@ -50,7 +50,6 @@
      :long-float
      :new-random
      :random-mt19937
-     :core-math
      :small
      :mp))
 
