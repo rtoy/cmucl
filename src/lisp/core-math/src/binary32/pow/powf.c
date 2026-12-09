@@ -24,11 +24,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-#include <stdio.h>
-#include <assert.h>
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
-#include <fenv.h>
+#endif
+#include <fenv.h> // for fegetround, FE_TONEAREST, FE_UPWARD
 #ifdef __x86_64__
 #include <x86intrin.h>
 #define FLAG_T uint32_t
@@ -49,7 +49,7 @@ typedef union {double f; uint64_t u;} b64u64_u;
 /* __builtin_roundeven was introduced in gcc 10:
    https://gcc.gnu.org/gcc-10/changes.html,
    and in clang 17 */
-#if ((defined(__GNUC__) && __GNUC__ >= 10) || (defined(__clang__) && __clang_major__ >= 17)) && (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__))
+#if ((defined(__GNUC__) && __GNUC__ >= 10) || (defined(__clang__) && __clang_major__ >= 17)) && !defined(_MSC_VER) && (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__))
 # define roundeven_finite(x) __builtin_roundeven (x)
 #else
 /* round x to nearest integer, breaking ties to even */
@@ -73,7 +73,9 @@ roundeven_finite (double x)
     union { double f; uint64_t n; } u, v;
     u.f = ix;
     v.f = ix - __builtin_copysign (1.0, x);
-    if (__builtin_ctz (v.n) > __builtin_ctz (u.n))
+    /* Warning: v.n is 0 when x=0.5; while u.n cannot be zero since ix
+       is rounded away from zero. */
+    if (v.n == 0 || __builtin_ctzll (v.n) > __builtin_ctzll (u.n))
       ix = v.f;
   }
 # endif
@@ -81,45 +83,7 @@ roundeven_finite (double x)
 }
 #endif
 
-// This code emulates the _mm_getcsr SSE intrinsic by reading the FPCR register.
-// fegetexceptflag accesses the FPSR register, which seems to be much slower
-// than accessing FPCR, so it should be avoided if possible.
-// Adapted from sse2neon: https://github.com/DLTcollab/sse2neon
-#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
-#if defined(_MSC_VER)
-#include <arm64intr.h>
-#endif
-
-typedef struct
-{
-  uint16_t res0;
-  uint8_t  res1  : 6;
-  uint8_t  bit22 : 1;
-  uint8_t  bit23 : 1;
-  uint8_t  bit24 : 1;
-  uint8_t  res2  : 7;
-  uint32_t res3;
-} fpcr_bitfield;
-
-inline static unsigned int _mm_getcsr(void)
-{
-  union
-  {
-    fpcr_bitfield field;
-    uint64_t value;
-  } r;
-
-#if defined(_MSC_VER) && !defined(__clang__)
-  r.value = _ReadStatusReg(ARM64_FPCR);
-#else
-  __asm__ __volatile__("mrs %0, FPCR" : "=r"(r.value));
-#endif
-  static const unsigned int lut[2][2] = {{0x0000, 0x2000}, {0x4000, 0x6000}};
-  return lut[r.field.bit22][r.field.bit23];
-}
-#endif  // defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
-
-static inline int issignalingf(float x) {
+static inline int is_signalingf(float x) {
   b32u32_u u = {.f = x};
   /* To keep the following comparison simple, toggle the quiet/signaling bit,
    so that it is set for sNaNs.  This is inverse to IEEE 754-2008 (as well as
@@ -193,7 +157,7 @@ static inline int isodd(float y0){
 static FLAG_T
 get_flag (void)
 {
-#if defined(__x86_64__) || defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+#if defined(__x86_64__)
   return _mm_getcsr ();
 #else
   fexcept_t flag;
@@ -205,7 +169,7 @@ get_flag (void)
 static void
 set_flag (FLAG_T flag)
 {
-#ifdef __x86_64__
+#if defined(__x86_64__)
   _mm_setcsr (flag);
 #else
   fesetexceptflag (&flag, FE_INEXACT);
@@ -396,6 +360,7 @@ float cr_powf(float x0, float y0){
   };
   double x = x0, y = y0;
   b64u64_u tx = {.f = x}, ty = {.f = y};
+  int xsgn = 0;
   if(__builtin_expect (tx.u<<1 == (uint64_t)0x3ff<<53, 0)){ // |x|=1
     if(tx.u>>63){ // x=-1
       if((ty.u<<1) > (uint64_t)0x7ff<<53) return y0 + y0; // y=nan
@@ -405,10 +370,12 @@ float cr_powf(float x0, float y0){
 #endif
       return (x - x) / (x - x);  // NaN /  (-1)^y for non-integer y, should raise 'Invalid operation' exception.
     }
-    return issignalingf (y0) ? x0 + y0 : x; // 1^y = 1 except for y = sNaN
+    return is_signalingf (y0) ? x0 + y0 : x0; // 1^y = 1 except for y = sNaN
   }
   if(__builtin_expect (ty.u<<1 == 0, 0))
-    return issignalingf (x0) ? x0 + y0 : 1.0f; // x^0 = 1 except for x = sNaN
+    return is_signalingf (x0) ? x0 + y0 : 1.0f; // x^0 = 1 except for x = sNaN
+  if(__builtin_expect (ty.u == (0x3ffull<<52), 0))
+    return is_signalingf (x0) ? x0 + y0 : x0; // x^1 = x except for x = sNaN
   if(__builtin_expect ((ty.u<<1) >= (uint64_t)0x7ff<<53, 0)){ // y=Inf/NaN
     // the case |x|=1 was already checked above
     if((tx.u<<1) > (uint64_t)0x7ff<<53) return x0 + y0; // x=NaN
@@ -416,7 +383,7 @@ float cr_powf(float x0, float y0){
       if(((tx.u<<1) < ((uint64_t)0x3ff<<53)) ^ (ty.u>>63)){
 	return 0;
       } else {
-	return 1.0f/0.0f;
+	return __builtin_inff();
       }
     }
     return x0 + y0;
@@ -427,13 +394,15 @@ float cr_powf(float x0, float y0){
       if(ty.u>>63)return 1/x0; else return x0;
     }
     if((tx.u<<1) > (uint64_t)0x7ff<<53) return x0 + x0; // x is NaN
-    if(__builtin_expect(tx.u > (uint64_t)0x7ff<<52, 0)) // x <= 0
+    if(__builtin_expect(tx.u > (uint64_t)0x7ff<<52, 0)){ // x <= 0
+      xsgn = 1;
       if(!isint(y0) && x != 0) {
 #ifdef CORE_MATH_SUPPORT_ERRNO
         errno = EDOM;
 #endif
 	return (x - x) / (x - x);  // NaN, should raise 'Invalid operation' exception.
       }
+    }
   }
   if(__builtin_expect (!(tx.u<<1), 0)){ // x=+0 or -0
     if(ty.u>>63){ // y < 0
@@ -490,6 +459,9 @@ float cr_powf(float x0, float y0){
     if(isodd(y0))
       return __builtin_copysignf(0x1p-126f, x0)*0x1p-126f;
     else
+      /* Warning: the expression 0x1p-126f*0x1p-126f should be evaluated
+         at run time, with the current rounding mode, and not constant folded
+         at compile time. See the comment about -frounding-math in README. */
       return 0x1p-126f*0x1p-126f;
   }
   if(__builtin_fabs(z)<0x1p-26) return 1.0 + z;
@@ -514,12 +486,11 @@ float cr_powf(float x0, float y0){
   c0 += h2*(c2 + h2*c4);
   double w = s*h;
   b64u64_u rr = {.f = s + w*c0};
-  uint64_t off = 44;
+  // with off=467, fails for x,y=0x1.fd12b4p-1,-0x1.d0b058p+13 and RNDZ
+  uint64_t off = 468;
   if(((rr.u+off)&0xfffffff) <= 2*off)
     return as_powf_accurate2 (x0, y0, is_exact (x0, y0), flag);
-  int et = ((ty.u>>52)&0x7ff) - 0x3ff;
-  uint64_t kk = (et >= -11) ? ty.u<<(11+et) : ty.u>>(-11-et);
-  if(!(kk<<1)&&kk) rr.f = __builtin_copysign(rr.f,x);
+  if(__builtin_expect(xsgn && isodd(y0), 0)) rr.f = -rr.f;
   float res = rr.f;
 #ifdef CORE_MATH_SUPPORT_ERRNO
   /* It is not enough to check if res is infinite, since for rounding towards
@@ -564,7 +535,7 @@ static float as_powf_accurate2(float x0, float y0, int is_exact, FLAG_T flag){
      {0x1.397637b3876a4p-53, -0x1.5632c551ae458p-107}, {0x1.98fbfefdddb51p-58, -0x1.fd134923d52b4p-115}};
   double x = x0, y = y0;
   b64u64_u t = {.f = x};
-  int e = ((t.u>>52)&0x7ff) - 0x3ff;
+  int e = ((t.u>>52)&0x7ff) - 0x3ff, xsgn = t.u>>63;
   t.u &= ~(uint64_t)0>>12;
   int k = t.u > 0x6a09e667f3bcdull;
   e += k;
@@ -579,59 +550,8 @@ static float as_powf_accurate2(float x0, float y0, int is_exact, FLAG_T flag){
   eh -= ee;
   eh = polydd(eh, el, 18, ce, &el);
   b64u64_u r = {.u = ((uint64_t)0x3ff+(int64_t)ee)<<52};
-  b32u32_u ty = {.f = y0};
-  int et = ((ty.u>>23)&0xff) - 0x7f;
-  uint32_t kk = (8+et>=0) ? ty.u<<(8+et) : ty.u>>(-8-et);
-  uint32_t isint = !(kk<<1|et>>31) || et>=23;
   b64u64_u ll = {.f = el}, lh = {.f = eh};
-  if(((ll.u>>(6*4-1))&((1<<29)-1)) == ((1<<29)-1)){
-    if(eh<1){
-      if(el>=0x1p-54){
-	el -= 0x1p-53;
-	eh += 0x1p-53;
-      } else if(el<=-0x1p-54){
-	el += 0x1p-53;
-	eh -= 0x1p-53;
-      }
-    } else {
-      if(el>=0x1p-53){
-	el -= 0x1p-52;
-	eh += 0x1p-52;
-      }else if(el<=-0x1p-53){
-	el += 0x1p-52;
-	eh -= 0x1p-52;
-      }
-    }
-  } else if(((ll.u>>(6*4-1))&((1<<29)-1)) == 0 ){
-    if(el>0){
-      if(eh<1){
-	if(el>=0x1p-53){
-	  el -= 0x1p-53;
-	  eh += 0x1p-53;
-	}
-      } else {
-	if(el>=0x1p-52){
-	  el -= 0x1p-52;
-	  eh += 0x1p-52;
-	}
-      }
-    } else {
-      if(eh<1){
-	if(el<=-0x1p-53){
-	  el += 0x1p-53;
-	  eh -= 0x1p-53;
-	}
-      } else {
-	if(el<=-0x1p-52){
-	  el += 0x1p-52;
-	  eh -= 0x1p-52;
-	}
-      }
-    }
-  }
-  ll.f = el;
-  lh.f = eh;
-  if((lh.u&0xfffffff) == 0){
+  if((!is_exact && (lh.u&0xfffffff) == 0) || (is_exact && ((lh.u+1)&0xfffffff) <= 2)){
     if(__builtin_fabs(ll.f)>0x1p-91){
       if(el<0){
 	lh.u--;
@@ -642,12 +562,8 @@ static float as_powf_accurate2(float x0, float y0, int is_exact, FLAG_T flag){
       }
     }
   }
-  
   eh *= r.f;
-  el *= r.f;
-  if(isint && kk){
-    eh = __builtin_copysign(eh, x0);
-  }
+  if(xsgn && isodd(y0)) eh = -eh;
   float res = eh;
   if (is_exact)
     set_flag (flag);

@@ -75,13 +75,16 @@ public domain.
     * #484: Use openlibm single-float functions for lisp
     * #488: Add `log2f` function from openlibm
     * #490: Provide more info in test `mkstemp.name-returned`
+    * #494: Add docstrings for xref interface
     * #495: Describe for deftype returns more information.
     * #496: Fix undefined var in `with-temporary-file`
     * #501: `unix-tests::mkstemp.name-returned` sometimes fails
+    * #502: Docstring `char-equal` and friends is badly indented
     * #504: Do correct rounding in `scale-float-maybe-underflow`.
             This was causing some denormals to be read incorrectly.
     * #513: Use correct form for `:report` in `hex-parse-float-error`
     * #515: Handle duplicate ERRNO values
+    * #516: More tests for single-float special functions
     * #517: Add openlibm double-float special functions
     * #518: Compile and use openlibm for special functions
     * #633: Print the one-operand IMUL with REG/MEM format
@@ -107,6 +110,11 @@ public domain.
     * #686: Add `-E` option to build.sh to control errno handling
     * #687: Simplify generation of errno files
     * #692: Need to search PATH to find executable
+    * #699: Fix bug in purify affecting sparc and ppc gencgc
+    * #701: git file-comment needs to close the process
+    * #703: Use POSIX grep and tar in scripts
+    * #710: `float` of a ratio misrounds when bits are shifted out of
+            the numerator
   * Other changes:
   * Improvements to the PCL implementation of CLOS:
   * Changes to building procedure:
