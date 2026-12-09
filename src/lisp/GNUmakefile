@@ -59,7 +59,6 @@ OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/s_tanh.c
 
 OPENLIBM_FLOAT = \
-	$(OPENLIBM_DIR)/e_rem_pio2f.c \
 	$(patsubst %.c, %f.c, $(OPENLIBM_DOUBLE))
 
 OPENLIBM_SRCS = $(OPENLIBM_DOUBLE) $(OPENLIBM_FLOAT)
