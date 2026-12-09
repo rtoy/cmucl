@@ -85,7 +85,7 @@ if [ "$SKIP_UNIT" != "yes" ]; then
     if [ $# -eq 0 ]; then
 	# Test directory arg for run-all-tests if a non-default 
 	# No args so run all the tests
-	$LISP -nositeinit -noinit -load "$TESTDIR"/run-tests.lisp -eval "(cmucl-test-runner:run-all-tests ${TESTDIRARG})" ||
+	$LISP -nositeinit -noinit -batch -load "$TESTDIR"/run-tests.lisp -eval "(cmucl-test-runner:run-all-tests ${TESTDIRARG})" ||
 	    exit 1
     else
 	# Run selected files.  Convert each file name to uppercase and append "-TESTS"
@@ -97,7 +97,7 @@ if [ "$SKIP_UNIT" != "yes" ]; then
 	done
 	# Run unit tests.  Exits with a non-zero code if there's a failure.
 
-	$LISP -nositeinit -noinit -load "$TESTDIR"/run-tests.lisp -eval "(progn (cmucl-test-runner:load-test-files) (cmucl-test-runner:run-test $result))" ||
+	$LISP -nositeinit -noinit -batch -load "$TESTDIR"/run-tests.lisp -eval "(progn (cmucl-test-runner:load-test-files) (cmucl-test-runner:run-test $result))" ||
 	    exit 1
     fi
 fi
