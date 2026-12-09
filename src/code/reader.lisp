@@ -866,13 +866,18 @@
 
 (defun read-internal (&optional (stream *standard-input*) (eof-errorp t)
 		      (eof-value ()) (recursivep ()))
-  (prog1
-      (read-preserving-whitespace-internal stream eof-errorp eof-value recursivep)
-    (let ((whitechar (read-char stream nil eof-object)))
-      (if (and (not (eofp whitechar))
-	       (or (not (whitespacep whitechar))
-		   recursivep))
-	  (unread-char whitechar stream)))))
+  (let ((char (read-preserving-whitespace-internal stream eof-errorp
+						   eof-object recursivep)))
+    (cond ((eofp char) eof-value)
+	  (t
+	   (when (and (not recursivep) (listen stream))
+	     ;; If there is a pending EOF on a terminal, LISTEN will
+	     ;; return true but PEEK-CHAR will see the EOF and return
+	     ;; NIL.
+	     (let ((whitechar (peek-char nil stream nil nil)))
+	       (when (and whitechar (whitespacep whitechar))
+		 (read-char stream))))
+	   char))))
 
 (defun read-delimited-list (endchar &optional
 				    (input-stream *standard-input*)
