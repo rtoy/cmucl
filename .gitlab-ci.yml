@@ -13,6 +13,9 @@ variables:
 
 workflow:
   rules:
+    # Only run CI in the upstream project, not in forks
+    - if: $CI_PROJECT_PATH != "cmucl/cmucl"
+      when: never
     # Always run on schedules (for analyze and markdown-link-check stages)
     - if: $CI_PIPELINE_SOURCE == "schedule"
     # Run on merge requests
