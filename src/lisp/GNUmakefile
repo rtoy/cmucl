@@ -137,7 +137,7 @@ MATH_LIB ?= openlibm
 
 ifeq ($(MATH_LIB),core-math)
   # Tells irrat.c to use core-math function names.
-  CPPFLAGS += -DFEATURE_CORE_MATH
+  CPPFLAGS += -DUSE_CORE_MATH
   MATH_SRCS = $(CORE_MATH_SRCS)
 else ifeq ($(MATH_LIB),openlibm)
   MATH_SRCS = $(OPENLIBM_SRCS)

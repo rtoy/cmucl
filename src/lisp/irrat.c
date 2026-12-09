@@ -9,7 +9,7 @@
 #include "internals.h"
 #include "fdlibm.h"
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
 #include <math.h>
 extern double cr_sin(double);
 extern double cr_cos(double);
@@ -64,7 +64,7 @@ extern float cr_log2f(float);
  * Non-zero if the special functions use core-math.  Used by
  * core-math-p in Lisp.
  */
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
 int lisp_core_math = 1;
 #else
 int lisp_core_math = 0;
@@ -94,7 +94,7 @@ int lisp_core_math = 0;
 double
 lisp_sin(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     MAYBE_SIGNAL_INVALID(isinf(x), x);
 
     return cr_sin(x);
@@ -106,7 +106,7 @@ lisp_sin(double x)
 double
 lisp_cos(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     MAYBE_SIGNAL_INVALID(isinf(x), x);
 
     return cr_cos(x);
@@ -118,7 +118,7 @@ lisp_cos(double x)
 double
 lisp_tan(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     MAYBE_SIGNAL_INVALID(isinf(x), x);
 
     return cr_tan(x);
@@ -130,7 +130,7 @@ lisp_tan(double x)
 double
 lisp_atan(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atan(x);
 #else    
     return atan(x);
@@ -140,7 +140,7 @@ lisp_atan(double x)
 double
 lisp_atan2(double y, double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atan2(y, x);
 #else    
     return atan2(y, x);
@@ -150,7 +150,7 @@ lisp_atan2(double y, double x)
 double
 lisp_asin(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_asin(x);
 #else    
     return asin(x);
@@ -160,7 +160,7 @@ lisp_asin(double x)
 double
 lisp_acos(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_acos(x);
 #else    
     return acos(x);
@@ -172,7 +172,7 @@ lisp_sinh(double x)
 {
     MAYBE_SIGNAL_OVERFLOW(x);
 	
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_sinh(x);
 #else    
     return sinh(x);
@@ -184,7 +184,7 @@ lisp_cosh(double x)
 {
     MAYBE_SIGNAL_OVERFLOW(fabs(x));
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_cosh(x);
 #else    
     return cosh(x);
@@ -194,7 +194,7 @@ lisp_cosh(double x)
 double
 lisp_tanh(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_tanh(x);
 #else    
     return tanh(x);
@@ -206,7 +206,7 @@ lisp_asinh(double x)
 {
     MAYBE_SIGNAL_OVERFLOW(x);
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_asinh(x);
 #else    
     return asinh(x);
@@ -219,7 +219,7 @@ lisp_acosh(double x)
     MAYBE_SIGNAL_INVALID(x < 1, x);
     MAYBE_SIGNAL_OVERFLOW(x);
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_acosh(x);
 #else    
     return acosh(x);
@@ -229,7 +229,7 @@ lisp_acosh(double x)
 double
 lisp_atanh(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atanh(x);
 #else    
     return atanh(x);
@@ -239,7 +239,7 @@ lisp_atanh(double x)
 double
 lisp_exp(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * For consistency, silently return NaN when x is NaN.  Do not
      * signal an invalid operation, even if invalid operation trap is
@@ -260,7 +260,7 @@ lisp_exp(double x)
 double
 lisp_log(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log(x);
 #else    
     return log(x);
@@ -270,7 +270,7 @@ lisp_log(double x)
 double
 lisp_log10(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log10(x);
 #else    
     return log10(x);
@@ -280,7 +280,7 @@ lisp_log10(double x)
 double
 lisp_pow(double x, double y)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * cr_pow when compiled with older versions of gcc or clang can
      * cause failures in the ansi-tests [#469].  Ubuntu 25.10 and Fedora 41
@@ -302,7 +302,7 @@ lisp_pow(double x, double y)
 double
 lisp_hypot(double x, double y)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_hypot(x, y);
 #else    
     return hypot(x, y);
@@ -312,7 +312,7 @@ lisp_hypot(double x, double y)
 double
 lisp_log1p(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log1p(x);
 #else    
 
@@ -332,7 +332,7 @@ lisp_log1p(double x)
 double
 lisp_expm1(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_expm1(x);
 #else    
     return expm1(x);
@@ -352,7 +352,7 @@ lisp_scalbn(double x, int n)
 void
 lisp_sincos(double x, double *s, double *c)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     cr_sincos(x, s, c);
 #else    
     extern void sincos(double, double*, double*);
@@ -364,7 +364,7 @@ lisp_sincos(double x, double *s, double *c)
 double
 lisp_log2(double x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log2(x);
 #else
     return log2(x);
@@ -380,7 +380,7 @@ lisp_log2(double x)
 float
 lisp_sinf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * Unlike cr_sin, cr_sinf signals INVALID for infinities so we
      * don't need to ourselves.
@@ -394,7 +394,7 @@ lisp_sinf(float x)
 float
 lisp_cosf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * Unlike cr_cos, cr_cosf signals INVALID for infinities so we
      * don't need to ourselves.
@@ -408,7 +408,7 @@ lisp_cosf(float x)
 float
 lisp_tanf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * Unlike cr_tan, cr_tanf signals INVALID for infinities so we
      * don't need to ourselves.
@@ -422,7 +422,7 @@ lisp_tanf(float x)
 float
 lisp_atanf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atanf(x);
 #else    
     return atanf(x);
@@ -432,7 +432,7 @@ lisp_atanf(float x)
 float
 lisp_atan2f(float y, float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atan2f(y, x);
 #else    
     return atan2f(y, x);
@@ -442,7 +442,7 @@ lisp_atan2f(float y, float x)
 float
 lisp_asinf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_asinf(x);
 #else    
     return asinf(x);
@@ -452,7 +452,7 @@ lisp_asinf(float x)
 float
 lisp_acosf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_acosf(x);
 #else    
     return acosf(x);
@@ -464,7 +464,7 @@ lisp_sinhf(float x)
 {
     MAYBE_SIGNAL_OVERFLOW(x);
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_sinhf(x);
 #else    
     return sinhf(x);
@@ -476,7 +476,7 @@ lisp_coshf(float x)
 {
     MAYBE_SIGNAL_OVERFLOW(fabsf(x));
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_coshf(x);
 #else    
     return coshf(x);
@@ -486,7 +486,7 @@ lisp_coshf(float x)
 float
 lisp_tanhf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_tanhf(x);
 #else    
     return tanhf(x);
@@ -498,7 +498,7 @@ lisp_asinhf(float x)
 {
     MAYBE_SIGNAL_OVERFLOW(x);
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_asinhf(x);
 #else    
     return asinhf(x);
@@ -511,7 +511,7 @@ lisp_acoshf(float x)
     MAYBE_SIGNAL_INVALID(x < 1, x);
     MAYBE_SIGNAL_OVERFLOW(x);
 
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_acoshf(x);
 #else    
     return acoshf(x);
@@ -521,7 +521,7 @@ lisp_acoshf(float x)
 float
 lisp_atanhf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_atanhf(x);
 #else    
     return atanhf(x);
@@ -531,7 +531,7 @@ lisp_atanhf(float x)
 float
 lisp_expf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_expf(x);
 #else    
     return expf(x);
@@ -541,7 +541,7 @@ lisp_expf(float x)
 float
 lisp_logf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_logf(x);
 #else    
     return logf(x);
@@ -551,7 +551,7 @@ lisp_logf(float x)
 float
 lisp_log10f(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log10f(x);
 #else    
     return log10f(x);
@@ -561,7 +561,7 @@ lisp_log10f(float x)
 float
 lisp_powf(float x, float y)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * cr_pow when compiled with older versions of gcc or clang can
      * cause failures in the ansi-tests [#469].  Ubuntu 25.10 and Fedora 41
@@ -583,7 +583,7 @@ lisp_powf(float x, float y)
 float
 lisp_hypotf(float x, float y)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_hypotf(x, y);
 #else    
     return hypotf(x, y);
@@ -593,7 +593,7 @@ lisp_hypotf(float x, float y)
 float
 lisp_log1pf(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log1pf(x);
 #else    
     /*
@@ -612,7 +612,7 @@ lisp_log1pf(float x)
 float
 lisp_expm1f(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     /*
      * If x is +inf, return +inf, to match what expm1 does.
      */
@@ -629,7 +629,7 @@ lisp_expm1f(float x)
 void
 lisp_sincosf(float x, float *s, float *c)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     cr_sincosf(x, s, c);
 #else    
     extern void sincosf(float x, float *s, float *c);
@@ -641,7 +641,7 @@ lisp_sincosf(float x, float *s, float *c)
 float
 lisp_log2f(float x)
 {
-#ifdef FEATURE_CORE_MATH
+#ifdef USE_CORE_MATH
     return cr_log2f(x);
 #else
     return log2f(x);
