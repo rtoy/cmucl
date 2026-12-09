@@ -16,22 +16,133 @@ vpath %.mo  $(CMULOCALE)
 all: lisp.nm
 
 
+# errno-defs.lisp doesn't need internals.inc, which may not exist yet.
+ifneq ($(MAKECMDGOALS),errno-defs.lisp)
 -include internals.inc
+endif
 include Config
 
+# Commands used to dump the macros defined in errno.h and to
+# preprocess its input.  The defaults work for gcc and clang.
+#CPP_DUMP_MACROS ?= $(CC) -E -dM -
+
+# Need rem_pio2 routines because double-double routines need these for
+# pi reduction.  This is independent of whether we are using core-math
+# or not.
+OPENLIBM_DIR = openlibm
+CPPFLAGS += -I $(PATH1)/$(OPENLIBM_DIR) -DOPENLIBM_USE_HOST_MATH_H
+
+# Need rem_pio2 routines because double-double routines need these for
+# pi reduction.  This is independent of whether we are using core-math
+# or not.
+REM_PIO2 = \
+	$(OPENLIBM_DIR)/e_rem_pio2.c \
+	$(OPENLIBM_DIR)/k_rem_pio2.c
+
+# openlibm sources
+OPENLIBM_DOUBLE = \
+	$(OPENLIBM_DIR)/e_acos.c \
+	$(OPENLIBM_DIR)/e_acosh.c \
+	$(OPENLIBM_DIR)/e_asin.c \
+	$(OPENLIBM_DIR)/e_atan2.c \
+	$(OPENLIBM_DIR)/e_atanh.c \
+	$(OPENLIBM_DIR)/e_cosh.c \
+	$(OPENLIBM_DIR)/e_exp.c \
+	$(OPENLIBM_DIR)/e_hypot.c \
+	$(OPENLIBM_DIR)/e_log10.c \
+	$(OPENLIBM_DIR)/e_log.c \
+	$(OPENLIBM_DIR)/e_log2.c \
+	$(OPENLIBM_DIR)/e_pow.c \
+	$(OPENLIBM_DIR)/e_sinh.c \
+	$(OPENLIBM_DIR)/k_cos.c \
+	$(OPENLIBM_DIR)/k_sin.c \
+	$(OPENLIBM_DIR)/k_tan.c \
+	$(OPENLIBM_DIR)/k_exp.c \
+	$(OPENLIBM_DIR)/s_asinh.c \
+	$(OPENLIBM_DIR)/s_atan.c \
+	$(OPENLIBM_DIR)/s_cos.c \
+	$(OPENLIBM_DIR)/s_expm1.c \
+	$(OPENLIBM_DIR)/s_log1p.c \
+	$(OPENLIBM_DIR)/s_scalbn.c \
+	$(OPENLIBM_DIR)/s_sin.c \
+	$(OPENLIBM_DIR)/s_sincos.c \
+	$(OPENLIBM_DIR)/s_tan.c \
+	$(OPENLIBM_DIR)/s_tanh.c
+
+OPENLIBM_FLOAT = \
+	$(OPENLIBM_DIR)/e_rem_pio2f.c \
+	$(patsubst %.c, %f.c, $(OPENLIBM_DOUBLE))
+
+OPENLIBM_SRCS = $(OPENLIBM_DOUBLE) $(OPENLIBM_FLOAT)
+
+# core-math routines
+CORE_MATH_64=core-math/src/binary64
+
+CORE64_SRCS=\
+	$(CORE_MATH_64)/sin/sin.c \
+	$(CORE_MATH_64)/cos/cos.c \
+	$(CORE_MATH_64)/tan/tan.c \
+	$(CORE_MATH_64)/atan2/atan2.c \
+	$(CORE_MATH_64)/asin/asin.c \
+	$(CORE_MATH_64)/acos/acos.c \
+	$(CORE_MATH_64)/atan/atan.c \
+	$(CORE_MATH_64)/sinh/sinh.c \
+	$(CORE_MATH_64)/cosh/cosh.c \
+	$(CORE_MATH_64)/tanh/tanh.c \
+	$(CORE_MATH_64)/asinh/asinh.c \
+	$(CORE_MATH_64)/acosh/acosh.c \
+	$(CORE_MATH_64)/atanh/atanh.c \
+	$(CORE_MATH_64)/exp/exp.c \
+	$(CORE_MATH_64)/log/log.c \
+	$(CORE_MATH_64)/log10/log10.c \
+	$(CORE_MATH_64)/log2/log2.c \
+	$(CORE_MATH_64)/pow/pow.c \
+	$(CORE_MATH_64)/hypot/hypot.c \
+	$(CORE_MATH_64)/log1p/log1p.c \
+	$(CORE_MATH_64)/expm1/expm1.c \
+	$(CORE_MATH_64)/sincos/sincos.c
+
+CORE_MATH_32=core-math/src/binary32
+CORE32_SRCS=\
+	$(CORE_MATH_32)/sin/sinf.c \
+	$(CORE_MATH_32)/cos/cosf.c \
+	$(CORE_MATH_32)/tan/tanf.c \
+	$(CORE_MATH_32)/atan2/atan2f.c \
+	$(CORE_MATH_32)/asin/asinf.c \
+	$(CORE_MATH_32)/acos/acosf.c \
+	$(CORE_MATH_32)/atan/atanf.c \
+	$(CORE_MATH_32)/sinh/sinhf.c \
+	$(CORE_MATH_32)/cosh/coshf.c \
+	$(CORE_MATH_32)/tanh/tanhf.c \
+	$(CORE_MATH_32)/asinh/asinhf.c \
+	$(CORE_MATH_32)/acosh/acoshf.c \
+	$(CORE_MATH_32)/atanh/atanhf.c \
+	$(CORE_MATH_32)/exp/expf.c \
+	$(CORE_MATH_32)/log/logf.c \
+	$(CORE_MATH_32)/log10/log10f.c \
+	$(CORE_MATH_32)/log2/log2f.c \
+	$(CORE_MATH_32)/pow/powf.c \
+	$(CORE_MATH_32)/hypot/hypotf.c \
+	$(CORE_MATH_32)/log1p/log1pf.c \
+	$(CORE_MATH_32)/expm1/expm1f.c \
+	$(CORE_MATH_32)/sincos/sincosf.c
+
+CORE_MATH_SRCS = $(CORE64_SRCS) $(CORE32_SRCS)
+
+
 # Config selects the library for the special functions by setting
-# MATH_LIB to core-math or openlibm.
+# MATH_LIB to core-math or openlibm.  Default to openlibm if it's not
+# set.
 MATH_LIB ?= openlibm
 
-include $(PATH1)/openlibm.mk
-
 ifeq ($(MATH_LIB),core-math)
-include $(PATH1)/core-math.mk
-MATH_SRCS = $(CORE_MATH_SRCS)
+  # Tells irrat.c to use core-math function names.
+  CPPFLAGS += -DFEATURE_CORE_MATH
+  MATH_SRCS = $(CORE_MATH_SRCS)
 else ifeq ($(MATH_LIB),openlibm)
-MATH_SRCS = $(OPENLIBM_SRCS)
+  MATH_SRCS = $(OPENLIBM_SRCS)
 else
-$(error MATH_LIB must be core-math or openlibm, not "$(MATH_LIB)")
+  $(error MATH_LIB must be core-math or openlibm, not "$(MATH_LIB)")
 endif
 
 FDLIBM = setexception.c
@@ -81,8 +192,44 @@ internals.h internals.inc:
 	@echo "You must run genesis to create internals.h!"
 	@false
 
+# Create DEFCONSTANT forms for the errno values defined in errno.h.
+# The results are sorted in ascending numerical order and aliases
+# follow the original definition.  Used by bin/create-errno.sh.
+
+# Create C program that prints out the defconstant expressions we
+# want.  The awk program takes the output of the preprocessor and
+# finds all the entries that look like "#define E..." and extracts the
+# name.  This gets converted to a printf that prints "(defconstant "
+# followed by the name and the actual value and a closing paren.
+#
+# It's an error if some Config doesn't define CPP_DUMP_MACROS.
+errno-defs.c :
+	$(if $(CPP_DUMP_MACROS),,$(error CPP_DUMP_MACROS must be defined in Config))
+	@{ echo '#include <stdio.h>'; \
+	  echo '#include <errno.h>'; \
+	  echo 'int main(void) {'; \
+	  echo '#include <errno.h>' | $(CPP_DUMP_MACROS) | \
+	    awk '/^#define[ \t]+E[A-Z0-9]+[ \t]/ { printf "  printf(\"(defconstant %%s %%d)\\n\", \"%s\", %s);\n", $$2, $$2 }'; \
+	  echo '  return 0;'; \
+	  echo '}'; } > $@
+
+errno-defs : errno-defs.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o errno-defs errno-defs.c
+
+# Use the generated errno-defs program to get all the errno values
+# which look like "(defconstant EAGAIN n)".
+#
+# We sort these numerically (-k3,3n) by the third field (value) and
+# break ties by the second field (-k2,2).  Then aliases with the same
+# value always come in the same order.
+errno-defs.lisp: errno-defs
+	./errno-defs | LC_ALL=C sort -k3,3n -k2,2 > $@
+	$(RM) errno-defs errno-defs.c
+
+.PHONY : errno-defs.c errno-defs errno-defs.lisp
+
 clean:
-	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a
+	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a errno-defs errno-defs.c errno-defs.lisp
 	echo 'Map file for lisp version 0' > lisp.nm
 
 depend: Depends
@@ -91,7 +238,10 @@ Depends: ${SRCS}
 	$(CC) ${DEPEND_FLAGS} ${CFLAGS} ${CPPFLAGS} $^ > ,depends
 	mv ,depends Depends
 
+# Don't make Depends just for errno-defs.lisp.
+ifneq ($(MAKECMDGOALS),errno-defs.lisp)
 -include Depends
+endif
 
 # Find all directories in ../i18n/locale.  These are the locales we
 # currently support.

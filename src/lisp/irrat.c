@@ -61,8 +61,8 @@ extern float cr_log2f(float);
 #endif
 
 /*
- * Non-zero if the special functions use core-math.  Lisp uses this
- * at startup to set the :core-math feature.
+ * Non-zero if the special functions use core-math.  Used by
+ * core-math-p in Lisp.
  */
 #ifdef FEATURE_CORE_MATH
 int lisp_core_math = 1;
