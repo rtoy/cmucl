@@ -32,11 +32,14 @@ include Config
 OPENLIBM_DIR = openlibm
 CPPFLAGS += -I $(PATH1)/$(OPENLIBM_DIR) -DOPENLIBM_USE_HOST_MATH_H
 
+# Need rem_pio2 routines because double-double routines need these for
+# pi reduction.  This is independent of whether we are using core-math
+# or not.
 REM_PIO2 = \
 	$(OPENLIBM_DIR)/e_rem_pio2.c \
 	$(OPENLIBM_DIR)/k_rem_pio2.c
 
-ifndef FEATURE_CORE_MATH
+# openlibm sources
 OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/e_acos.c \
 	$(OPENLIBM_DIR)/e_acosh.c \
@@ -70,8 +73,76 @@ OPENLIBM_FLOAT = \
 	$(OPENLIBM_DIR)/e_rem_pio2f.c \
 	$(patsubst %.c, %f.c, $(OPENLIBM_DOUBLE))
 
-
 OPENLIBM_SRCS = $(OPENLIBM_DOUBLE) $(OPENLIBM_FLOAT)
+
+# core-math routines
+CORE_MATH_64=core-math/src/binary64
+
+CORE64_SRCS=\
+	$(CORE_MATH_64)/sin/sin.c \
+	$(CORE_MATH_64)/cos/cos.c \
+	$(CORE_MATH_64)/tan/tan.c \
+	$(CORE_MATH_64)/atan2/atan2.c \
+	$(CORE_MATH_64)/asin/asin.c \
+	$(CORE_MATH_64)/acos/acos.c \
+	$(CORE_MATH_64)/atan/atan.c \
+	$(CORE_MATH_64)/sinh/sinh.c \
+	$(CORE_MATH_64)/cosh/cosh.c \
+	$(CORE_MATH_64)/tanh/tanh.c \
+	$(CORE_MATH_64)/asinh/asinh.c \
+	$(CORE_MATH_64)/acosh/acosh.c \
+	$(CORE_MATH_64)/atanh/atanh.c \
+	$(CORE_MATH_64)/exp/exp.c \
+	$(CORE_MATH_64)/log/log.c \
+	$(CORE_MATH_64)/log10/log10.c \
+	$(CORE_MATH_64)/log2/log2.c \
+	$(CORE_MATH_64)/pow/pow.c \
+	$(CORE_MATH_64)/hypot/hypot.c \
+	$(CORE_MATH_64)/log1p/log1p.c \
+	$(CORE_MATH_64)/expm1/expm1.c \
+	$(CORE_MATH_64)/sincos/sincos.c
+
+CORE_MATH_32=core-math/src/binary32
+CORE32_SRCS=\
+	$(CORE_MATH_32)/sin/sinf.c \
+	$(CORE_MATH_32)/cos/cosf.c \
+	$(CORE_MATH_32)/tan/tanf.c \
+	$(CORE_MATH_32)/atan2/atan2f.c \
+	$(CORE_MATH_32)/asin/asinf.c \
+	$(CORE_MATH_32)/acos/acosf.c \
+	$(CORE_MATH_32)/atan/atanf.c \
+	$(CORE_MATH_32)/sinh/sinhf.c \
+	$(CORE_MATH_32)/cosh/coshf.c \
+	$(CORE_MATH_32)/tanh/tanhf.c \
+	$(CORE_MATH_32)/asinh/asinhf.c \
+	$(CORE_MATH_32)/acosh/acoshf.c \
+	$(CORE_MATH_32)/atanh/atanhf.c \
+	$(CORE_MATH_32)/exp/expf.c \
+	$(CORE_MATH_32)/log/logf.c \
+	$(CORE_MATH_32)/log10/log10f.c \
+	$(CORE_MATH_32)/log2/log2f.c \
+	$(CORE_MATH_32)/pow/powf.c \
+	$(CORE_MATH_32)/hypot/hypotf.c \
+	$(CORE_MATH_32)/log1p/log1pf.c \
+	$(CORE_MATH_32)/expm1/expm1f.c \
+	$(CORE_MATH_32)/sincos/sincosf.c
+
+CORE_MATH_SRCS = $(CORE64_SRCS) $(CORE32_SRCS)
+
+
+# Config selects the library for the special functions by setting
+# MATH_LIB to core-math or openlibm.  Default to openlibm if it's not
+# set.
+MATH_LIB ?= openlibm
+
+ifeq ($(MATH_LIB),core-math)
+  # Tells irrat.c to use core-math function names.
+  CPPFLAGS += -DFEATURE_CORE_MATH
+  MATH_SRCS = $(CORE_MATH_SRCS)
+else ifeq ($(MATH_LIB),openlibm)
+  MATH_SRCS = $(OPENLIBM_SRCS)
+else
+  $(error MATH_LIB must be core-math or openlibm, not "$(MATH_LIB)")
 endif
 
 FDLIBM = setexception.c
@@ -82,9 +153,8 @@ SRCS = lisp.c coreparse.c alloc.c monitor.c print.c interr.c \
 	dynbind.c breakpoint.c regnames.c backtrace.c save.c purify.c \
 	runprog.c time.c case-mapping.c exec-init.c \
 	irrat.c \
-	${CORE_MATH_SRCS} \
 	$(REM_PIO2) \
-	${OPENLIBM_SRCS} \
+	$(MATH_SRCS) \
 	${FDLIBM} ${ARCH_SRC} ${ASSEM_SRC} ${OS_SRC} ${GC_SRC}
 
 

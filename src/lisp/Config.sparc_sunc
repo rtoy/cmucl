@@ -6,6 +6,9 @@
 
 include Config.sparc_common
 
+# Use openlibm for special functions.
+MATH_LIB = openlibm
+
 # For v8plus support (allows 64-bit integer support on V9
 # architectures), uncomment the definitions for CC_V8PLUS and
 # AS_V8PLUS.  The -Wa,xarch=v8plus option tells the assembler to
