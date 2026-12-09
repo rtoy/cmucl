@@ -149,14 +149,14 @@ errno-defs : errno-defs.c
 # Use the generated errno-defs program to get all the errno values
 # which look like "(defconstant EAGAIN n)".
 #
-# We sort these numerically (-k3,3n) by the third file (value) and
+# We sort these numerically (-k3,3n) by the third field (value) and
 # break ties by the second field (-k2,2).  Then aliases with the same
 # value always come in the same order.
 errno-defs.lisp: errno-defs
 	./errno-defs | LC_ALL=C sort -k3,3n -k2,2 > $@
 	$(RM) errno-defs errno-defs.c
 
-.PHONY : errno-defs.lisp
+.PHONY : errno-defs.c errno-defs errno-defs.lisp
 
 clean:
 	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a errno-defs errno-defs.c errno-defs.lisp

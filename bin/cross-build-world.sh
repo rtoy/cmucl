@@ -84,8 +84,10 @@ then
 		sed "s:^src:$CROSS:g" | xargs mkdir
 fi
 
-# Create the errno file containing all the def-unix-error forms.
-bin/create-errno.sh $TARGET || exit 1
+# Create the errno file containing all the def-unix-error forms.  Just
+# use the default values since this is created on the host, possible
+# not the actual target OS.
+bin/create-errno.sh -D $TARGET || exit 1
 
 echo cross boot = $CROSSBOOT
 $LISP "$@" -noinit -nositeinit <<EOF

@@ -102,6 +102,11 @@ fi
 if [ -z "$DEFAULT" ]; then
     ${MAKE:-make} -C "$TARGET/lisp" errno-defs.lisp || exit 1
     DEFS="$TARGET/lisp/errno-defs.lisp"
+    # It's an error if errno-defs.lisp is empty.
+    if [ ! -s "$DEFS" ]; then
+	echo "Error:  no errno definitions found in $DEFS"
+	exit 1;
+    fi
 fi
 
 if [ "$UPDATE" = "yes" ]; then
