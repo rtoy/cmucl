@@ -86,7 +86,9 @@
 
 ;; Print out a summary of test results produced from RUN-LOADED-TESTS.
 (defun print-test-results (results &key verbose exitp)
-  (let ((passed 0)
+  ;; LISP-UNIT:RUN-TESTS returns NIL for a package with no tests.
+  (let ((results (remove nil results))
+	(passed 0)
 	(failed 0)
 	(execute-errors 0)
 	failed-tests
