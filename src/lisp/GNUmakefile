@@ -159,7 +159,7 @@ errno-defs.lisp: errno-defs
 .PHONY : errno-defs.lisp
 
 clean:
-	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a errno-defs errno-defs.c
+	$(RM) Depends $(OBJS) lisp lisp.nm core lisp.a errno-defs errno-defs.c errno-defs.lisp
 	echo 'Map file for lisp version 0' > lisp.nm
 
 depend: Depends
