@@ -133,7 +133,7 @@ workflow:
 # Default configuration to test creation of lisp executable and
 # testing the exectuable works.
 .exec-test:
-  stage: test
+  stage: exec-test
   script:
     # Create an executable and test it by printing the version.
     - dist/bin/lisp -eval '(save-lisp "saved-lisp-executable" :executable t)'
@@ -221,6 +221,9 @@ stages:
   - build
   - test
   - ansi-test
+  - cross-build
+  - cross-test
+  - exec-test
   - benchmark
   - analyze
   - markdown-link-check
@@ -242,8 +245,13 @@ linux:build:
     CONFIG: "x86_linux"
 
 linux:cross-build:
-  extends: .linux-needs-install
-  stage: build
+  extends: .linux
+  stage: cross-build
+  needs:
+    - job: linux:install
+      artifacts: true
+    - job: linux:ansi-test
+      artifacts: false
   artifacts:
     paths:
       - xdist/
@@ -266,11 +274,16 @@ linux:test:
   extends: [.unit-test, .linux-needs-build]
 
 linux:exec-test:
-  extends: [.exec-test, .linux-needs-build]
+  extends: [.exec-test, .linux]
+  needs:
+    - job: linux:build
+      artifacts: true
+    - job: linux:ansi-test
+      artifacts: false
 
 linux:cross-test:
   extends: .linux
-  stage: test
+  stage: cross-test
   artifacts:
     paths:
       - ansi-test/test.out
@@ -283,7 +296,12 @@ linux:cross-test:
     - bin/run-unit-tests.sh -l xdist/bin/lisp 2>&1 | tee cross-test.log
 
 linux:ansi-test:
-  extends: [.ansi-test, .linux-needs-build]
+  extends: [.ansi-test, .linux]
+  needs:
+    - job: linux:build
+      artifacts: true
+    - job: linux:test
+      artifacts: false
 
 linux:benchmark:
   extends: [.benchmark, .linux]
@@ -292,6 +310,8 @@ linux:benchmark:
     - job: linux:install
       artifacts: true
     - job: linux:build
+    - job: linux:ansi-test
+      artifacts: false
 
 #### OSX (Mac) jobs ####
 osx:install:
@@ -309,10 +329,20 @@ osx:test:
   extends: [.unit-test, .osx-needs-build]
 
 osx:exec-test:
-  extends: [.exec-test, .osx-needs-build]
+  extends: [.exec-test, .osx]
+  needs:
+    - job: osx:build
+      artifacts: true
+    - job: osx:ansi-test
+      artifacts: false
 
 osx:ansi-test:
-  extends: [.ansi-test, .osx-needs-build]
+  extends: [.ansi-test, .osx]
+  needs:
+    - job: osx:build
+      artifacts: true
+    - job: osx:test
+      artifacts: false
 
 osx:benchmark:
   extends: [.benchmark, .osx]
@@ -321,12 +351,23 @@ osx:benchmark:
     - job: osx:install
       artifacts: true
     - job: osx:build
+    - job: osx:ansi-test
+      artifacts: false
 
 # Optional job that runs the static analyzer.  It needs the files from
 # the linux-4 directory built in the linux:build job.
 linux:static-analyzer:
-  extends: [.optional-rules, .linux-needs-build]
+  extends: [.optional-rules, .linux]
   stage: analyze
+  needs:
+    - job: linux:build
+      artifacts: true
+    - job: linux:cross-test
+      artifacts: false
+    - job: linux:exec-test
+      artifacts: false
+    - job: linux:benchmark
+      artifacts: false
   artifacts:
     when: always
     paths:
@@ -358,7 +399,12 @@ ubuntu:test:
   extends: [.unit-test, .ubuntu-needs-build]
 
 ubuntu:ansi-test:
-  extends: [.ansi-test, .ubuntu-needs-build]
+  extends: [.ansi-test, .ubuntu]
+  needs:
+    - job: ubuntu:build
+      artifacts: true
+    - job: ubuntu:test
+      artifacts: false
 
 # Optional job that runs the markdown link checker.  This is optional
 # because it's very slow, of course; you have to run it manually.
@@ -372,8 +418,8 @@ markdown-link-check:
   # It's ok if this fails; we don't want to declare the entire
   # pipeline as having failed.
   allow_failure: true
-  # This job doesn't depend on any others.
-  needs: []
+  # Run after all other stages, but don't download any artifacts.
+  dependencies: []
   script:
     # Check links in the main repo
     - find . -name \*.md -print0 | xargs -0 -n1 markdown-link-check
