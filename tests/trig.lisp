@@ -794,3 +794,15 @@
       (get-signs (atanh-def #c(2d0 +1d-20)))
     (assert-true (check-signs #'atanh #c(2d0 0d0) tr ti))
     (assert-true (check-signs #'atanh #c(2w0 0w0) tr ti))))
+
+;; asin(x) must be real for -1 <= x <=1
+(define-test asin.real
+    (:tag :asin :issues)
+  (dolist (x '(-1 -1/2 1/2 1))
+    (assert-true (realp (asin x)))
+    (assert-true (realp (asin (float x 1f0))))
+    (assert-true (realp (asin (float x 1d0))))))
+
+
+  
+  
