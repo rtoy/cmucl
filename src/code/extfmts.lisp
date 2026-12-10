@@ -708,7 +708,7 @@ By default, illegal inputs are replaced by the Unicode replacement
 character and illegal outputs are replaced by a question mark.")
   ()
   (octets-to-code (state input unput error c)
-    `(values ,inputp 1))
+    `(values ,input 1))
   (code-to-octets (code state output error)
     `(,output (if (> ,code 255)
 		  (if ,error
