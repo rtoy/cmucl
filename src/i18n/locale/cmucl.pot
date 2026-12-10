@@ -9870,6 +9870,10 @@ msgstr ""
 msgid "Cannot convert lone trailing surrogate #x~X to character"
 msgstr ""
 
+#: src/code/fd-stream-comp.lisp
+msgid "Cannot convert invalide surrogate #~x~X to character"
+msgstr ""
+
 #: src/code/pathname.lisp
 msgid ""
 "When non-nil, attempt to load \"library:<host>.translations\" to resolve\n"

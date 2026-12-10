@@ -27,6 +27,7 @@
 (stream::precompile-ef-slot :iso8859-1 #.stream::+ef-en+)
 (stream::precompile-ef-slot :iso8859-1 #.stream::+ef-de+)
 (stream::precompile-ef-slot :iso8859-1 #.stream::+ef-osc+)
+(stream::precompile-ef-slot :iso8859-1 #.stream::+ef-oc+)
 
 ;; :utf-8 is builtin.  Important since it's the default now.
 (stream::precompile-ef-slot :utf-8 #.stream::+ef-cin+)
@@ -37,6 +38,7 @@
 (stream::precompile-ef-slot :utf-8 #.stream::+ef-en+)
 (stream::precompile-ef-slot :utf-8 #.stream::+ef-de+)
 (stream::precompile-ef-slot :utf-8 #.stream::+ef-osc+)
+(stream::precompile-ef-slot :utf-8 #.stream::+ef-oc+)
 
 ;; :ascii is builtin.
 (stream::precompile-ef-slot :ascii #.stream::+ef-cin+)
@@ -47,3 +49,4 @@
 (stream::precompile-ef-slot :ascii #.stream::+ef-en+)
 (stream::precompile-ef-slot :ascii #.stream::+ef-de+)
 (stream::precompile-ef-slot :ascii #.stream::+ef-osc+)
+(stream::precompile-ef-slot :ascii #.stream::+ef-oc+)
