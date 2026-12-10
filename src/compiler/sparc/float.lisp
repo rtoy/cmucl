@@ -993,8 +993,8 @@
 		(define-vop (,lname long-float-compare)
 		  (:translate ,translate)
 		  (:variant :long ,yep ,nope)))))
-  (frob < :l :ge </single-float </double-float #+long-float </long-float)
-  (frob > :g :le >/single-float >/double-float #+long-float >/long-float)
+  (frob < :l :uge </single-float </double-float #+long-float </long-float)
+  (frob > :g :ule >/single-float >/double-float #+long-float >/long-float)
   (frob = :eq :ne eql/single-float eql/double-float #+long-float eql/long-float))
 
 #+long-float
