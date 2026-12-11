@@ -1596,8 +1596,8 @@
 
 (defun read-extended-token (stream &optional (*readtable* *readtable*))
   "For semi-external use: returns 3 values: the string for the token,
-   a flag for whether there was an escape char, and the position of any
-   package delimiter."
+  a flag for whether there was an escape char, and the position of any
+  package delimiter."
   (let ((firstch (read-char stream nil nil t)))
     (cond (firstch
 	   (multiple-value-bind (escapes colon)
