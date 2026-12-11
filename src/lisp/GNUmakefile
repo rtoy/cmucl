@@ -23,8 +23,9 @@ endif
 include Config
 
 # Sparc doesn't have msgfmt; allow Config to set the correct program.
-# Default to msgfmt if otherwise not set.
+# Default to msgfmt if otherwise not set.  Same issue with diff too.
 MSGFMT ?= msgfmt
+DIFF ?= diff
 
 # Commands used to dump the macros defined in errno.h and to
 # preprocess its input.  The defaults work for gcc and clang.
@@ -281,7 +282,7 @@ translations:
 	    $(MSGFMT) -v  ../$$po/$$f.po -o ../$$po/$$f.mo; \
 	    sort < ../$$po/$$f.po > /tmp/$$$$-updated-$$f.po; \
 	    sort < ../../src/$$po/$$f.po > /tmp/$$$$-orig-$$f.po; \
-	    diff -uwB /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
+	    $(DIFF) -uwB /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
 	    rm -f /tmp/$$$$-updated-$$f.po /tmp/$$$$-orig-$$f.po; \
 	  done; done
 

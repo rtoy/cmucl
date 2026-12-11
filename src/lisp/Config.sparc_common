@@ -53,3 +53,5 @@ EXEC_FINAL_OBJ = exec-final.o
 
 # Use GNU msgfmt which is called gmsgfmt on Solaris.
 MSGFMT = gmsgfmt
+# Use GNU diff which is called gdiff.
+DIFF = gdiff
