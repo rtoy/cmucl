@@ -100,6 +100,9 @@ public domain.
     * #671: Check element-type in `MAKE-STRING-OUTPUT-STREAM`
     * #672: Evaluate the `ELEMENT-TYPE` form in
             `WITH-OUTPUT-TO-STRING`
+    * #673: `#:` does not detect package markers;
+             `read-extended-token` returns a non-NIL value when a
+             package marker is present. 
     * #675: `DEFPACKAGE` `:NICKNAMES` option is cumulative
     * #677: `~E` adds a spurious fraction digit when `D` is supplied
     * #678: `~E` adds a trailing zero digit past the field width
