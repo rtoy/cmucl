@@ -47,6 +47,10 @@ OLDLISP="cmulisp"
 GIT_FILE_COMMENT="yes"
 export GIT_FILE_COMMENT
 
+# If generated errno values differs from checked in values, stop the
+# build.  This is the default.
+ERRNO="error"
+
 SKIPUTILS=no
 
 # If gmake exists, assume it is GNU make and use it.
@@ -67,7 +71,7 @@ fi
 
 usage ()
 {
-    echo "build.sh [-123obvuBCUG?]"
+    echo "build.sh [123PRGo:b:v:uB:C:Ui:w:O:E:?]"
     echo "    -1        Skip build 1"
     echo "    -2        Skip build 2"
     echo "    -3        Skip build 3"
@@ -97,6 +101,11 @@ usage ()
     echo "    -R        Force recompiling the C runtime.  Normally, just runs make to "
     echo "               recompile anything that has changed."
     echo "    -G        Don't use git to fill file-comment information"
+    echo "    -E val    Continue build even if there are changes in errno values.  If val is"
+    echo "                'error': stop the build if errno values have changed"
+    echo "                'default': use the original checked-in errno values"
+    echo "                'new': use the updated errno values"
+    echo "              If -E is not given, it defaults to 'error'."
     exit 1
 }
 
@@ -128,6 +137,11 @@ buildit ()
     if [ "$ENABLE" = "yes" ]; 
     then
 	$TOOLDIR/clean-target.sh $CLEAN_FLAGS $TARGET || { echo "Failed: $TOOLDIR/clean-target.sh"; exit 1; }
+	# Create the errno file containing all the def-unix-error forms.
+	if [ -z "$ERRNO_DONE" ]; then
+	    MAKE=$MAKE $TOOLDIR/create-errno.sh $ERRNOOPT $TARGET || { echo "Failed: $TOOLDIR/create-errno.sh"; exit 1; }
+	    ERRNO_DONE=yes
+	fi
 	time $BUILDWORLD $TARGET $OLDLISP $BOOT || { echo "Failed: $BUILDWORLD"; exit 1; }
 	if [ "$REBUILD_LISP" = "yes" ]; then
 	    $TOOLDIR/rebuild-lisp.sh $TARGET
@@ -149,16 +163,11 @@ buildit ()
     fi
 }
 
-# Create the errno file containing all the def-unix-error forms.  No
-# options mean we use the existing OS-specific template.  Exit if
-# there's an error in creating the errno file.
-bin/create-errno.sh || exit 1
-
 BUILDWORLD="$TOOLDIR/build-world.sh"
 BUILD_POT="yes"
 UPDATE_TRANS=
 
-while getopts "123PRGo:b:v:uB:C:Ui:w:O:?" arg
+while getopts "123PRGo:b:v:uB:C:Ui:w:O:E:?" arg
 do
     case $arg in
 	1) ENABLE2="no" ;;
@@ -178,6 +187,13 @@ do
 	O) OLDLISPFLAGS="$OLDLISPFLAGS $OPTARG" ;;
         R) REBUILD_LISP="yes";;
 	G) GIT_FILE_COMMENT="no";;
+        E) case "$OPTARG" in
+               error)   ERRNOOPT= ;;
+               default) ERRNOOPT=-D ;;
+               new)     ERRNOOPT=-U ;;
+               *) echo "Unknown value for -E option: $OPTARG"
+                  usage ;;
+           esac ;;
 	\?) usage
 	    ;;
     esac

@@ -1,4 +1,4 @@
-/* Correctly-rounded natural exponent function biased by 1 for binary32 value.
+/* Correctly-rounded exponential function biased by 1 for binary32 value.
 
 Copyright (c) 2022-2025 Alexei Sibidanov.
 
@@ -25,7 +25,9 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -37,7 +39,7 @@ SOFTWARE.
 /* __builtin_roundeven was introduced in gcc 10:
    https://gcc.gnu.org/gcc-10/changes.html,
    and in clang 17 */
-#if ((defined(__GNUC__) && __GNUC__ >= 10) || (defined(__clang__) && __clang_major__ >= 17)) && (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__))
+#if ((defined(__GNUC__) && __GNUC__ >= 10) || (defined(__clang__) && __clang_major__ >= 17)) && !defined(_MSC_VER) && (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__))
 # define roundeven_finite(x) __builtin_roundeven (x)
 #else
 /* round x to nearest integer, breaking ties to even */
@@ -61,7 +63,9 @@ roundeven_finite (double x)
     union { double f; uint64_t n; } u, v;
     u.f = ix;
     v.f = ix - __builtin_copysign (1.0, x);
-    if (__builtin_ctz (v.n) > __builtin_ctz (u.n))
+    /* Warning: v.n is 0 when x=0.5; while u.n cannot be zero since ix
+       is rounded away from zero. */
+    if (v.n == 0 || __builtin_ctzll (v.n) > __builtin_ctzll (u.n))
       ix = v.f;
   }
 # endif
@@ -109,24 +113,30 @@ float cr_expm1f(float x){
     double r = z + z2*((b[0]+z*b[1]) + z2*(b[2]+z*b[3]) + z4*((b[4]+z*b[5]) + z2*(b[6]+z*b[7])));
     return r;
   }
-  if(__builtin_expect(ax>=0x8562e430u, 0)){  // |x| > 88.72
+  if(__builtin_expect(ax>=0x8562e430u, 0)){  // |x| >= 0x1.62e43p+6 ~ 88.72
     if(ax>(0xffu<<24)) return x + x; // nan
     if(__builtin_expect(ux>>31, 0)){ // x < 0
       if(ax==(0xffu<<24)) return -1.0f;
+      /* The expression -1.0f + 0x1p-26f should be evaluated at run
+         time, with the current rounding mode, and not constant folded at
+         compile time. See the comment about -frounding-math in README.
+         Also, the expression -1.0f + 0x1p-26f is valid on a larger range:
+         for x < -0x1.154244p+4 for rndn, and for x < -0x1.0a2b22p+4 for
+         directed roundings. But this would need a different test for
+         x > 0 and x < 0. */
       return -1.0f + 0x1p-26f;
     }
-    if(ax==(0xffu<<24)) return 1.0f/0.0f;
+    if(ax==(0xffu<<24)) return x * x; // +/-inf
 #ifdef CORE_MATH_SUPPORT_ERRNO
     errno = ERANGE;
 #endif
-    float r = 0x1.fffffep127*z;
-    return r;
+    return 0x1.fffffep127f * x;
   }
   double a = iln2*z, ia = roundeven_finite(a), h = a - ia, h2 = h*h;
   b64u64_u u = {.f = ia + big};
   double c2 = c[2] + h*c[3], c0 = c[0] + h*c[1];
-  const uint64_t *tdl = (uint64_t *)((void*)td);
-  b64u64_u sv = {.u = tdl[u.u&0x1f] + ((u.u>>5)<<52)};
+  const b64u64_u *tdl = (const b64u64_u*)td;
+  b64u64_u sv = {.u = tdl[u.u&0x1f].u + ((u.u>>5)<<52)};
   double r = (c0 + h2*c2)*sv.f - 1.0;
   float ub = r, lb = r - sv.f*0x1.3b3p-33;
   if(__builtin_expect(ub != lb, 0)){

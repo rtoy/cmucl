@@ -6,6 +6,9 @@
 
 include Config.sparc_common
 
+# Use openlibm for special functions.
+MATH_LIB = openlibm
+
 # For v8plus support (allows 64-bit integer support on V9
 # architectures), uncomment the definitions for CC_V8PLUS and
 # AS_V8PLUS.  The -Wa,xarch=v8plus option tells the assembler to
@@ -28,3 +31,6 @@ CFLAGS += -xlibmieee -O
 DEPEND_FLAGS = -xM
 ASFLAGS = $(AS_V8PLUS)
 OS_LINK_FLAGS = -M /usr/lib/ld/map.noexstk
+
+# How to dump macro definitions
+CPP_DUMP_MACROS = $(CC) -E -xdumpmacros=defs - 2>&1 >/dev/null

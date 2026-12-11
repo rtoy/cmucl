@@ -13,3 +13,6 @@ ARCH_SRC = x86-arch.c
 OS_SRC = solaris-os.c os-common.c undefineds.c elf.c
 OS_LINK_FLAGS=
 OS_LIBS= -lsocket -lnsl -ldl -lrt
+
+# How to dump macro definitions
+CPP_DUMP_MACROS = $(CC) -E -xdumpmacros=defs - 2>&1 >/dev/null

@@ -1,6 +1,6 @@
 /* Correctly-rounded arctangent function of two binary32 values.
 
-Copyright (c) 2022-2025 Alexei Sibidanov and Paul Zimmermann.
+Copyright (c) 2022-2026 Alexei Sibidanov <sibid@uvic.ca> and Paul Zimmermann.
 
 This file is part of the CORE-MATH project
 (https://core-math.gitlabpages.inria.fr/).
@@ -26,7 +26,9 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -38,12 +40,22 @@ SOFTWARE.
 typedef union {float f; uint32_t u;} b32u32_u;
 typedef union {double f; uint64_t u;} b64u64_u;
 
+static inline double fasttwosum(double x, double y, double *e){
+  double s = x + y, z = s - x;
+  *e = y - z;
+  return s;
+}
+
+static inline double fastsum(double xh, double xl, double yh, double yl, double *e){
+  double sl, sh = fasttwosum(xh, yh, &sl);
+  *e = (xl + yl) + sl;
+  return sh;
+}
+
 static inline double muldd(double xh, double xl, double ch, double cl, double *l){
-  double ahlh = ch*xl, alhh = cl*xh, ahhh = ch*xh, ahhl = __builtin_fma(ch, xh, -ahhh);
-  ahhl += alhh + ahlh;
-  ch = ahhh + ahhl;
-  *l = (ahhh - ch) + ahhl;
-  return ch;
+  double ahhh = ch*xh;
+  *l = (ch*xl + cl*xh) + __builtin_fma(ch, xh, -ahhh);
+  return ahhh;
 }
 
 static double polydd(double xh, double xl, int n, const double c[][2], double *l){
@@ -51,9 +63,7 @@ static double polydd(double xh, double xl, int n, const double c[][2], double *l
   double ch = c[i][0], cl = c[i][1];
   while(--i>=0){
     ch = muldd(xh,xl,ch,cl,&cl);
-    double th = ch + c[i][0], tl = (c[i][0] - th) + ch;
-    ch = th;
-    cl += tl + c[i][1];
+    ch = fastsum(c[i][0],c[i][1],ch,cl,&cl);
   }
   *l = cl;
   return ch;
@@ -70,7 +80,7 @@ cr_atan2f_tiny (float y, float x)
   static const double c = -0x1.5555555555555p-2; /* -1/3 rounded to nearest */
   double zz = z * z;
   double cz = c * z;
-  e = e / x + cz * zz;
+  e = e / dx + cz * zz;
   b64u64_u t = {.f = z};
   if ((t.u & 0xfffffffull) == 0) /* boundary case */
   {
@@ -122,7 +132,7 @@ float cr_atan2f(float y, float x){
       if(ux>>31)
 	return pi*sgn[uy>>31];
       else
-	return 0.0f*sgn[uy>>31];
+	return 0.0*sgn[uy>>31];
     }
     if(yinf){
       return pi2*sgn[uy>>31];
@@ -136,7 +146,7 @@ float cr_atan2f(float y, float x){
       else
 	return off[i];
     }
-    if(!(ux>>31)) return 0.0f*sgn[uy>>31];
+    if(!(ux>>31)) return 0.0*sgn[uy>>31];
   }
   uint32_t gt = ay>ax, i = (uy>>31)*4 + (ux>>31)*2 + gt;
 
@@ -184,46 +194,45 @@ float cr_atan2f(float y, float x){
       zl = __builtin_fma(zh,-zy,zx)/zy;
     }
     double z2l, z2h = muldd(zh,zl,zh,zl,&z2l);
-    static const double c[32][2] =
-      {{0x1p+0, -0x1.8c1dac5492248p-87}, {-0x1.5555555555555p-2, -0x1.55553bf3a2abep-56},
-       {0x1.999999999999ap-3, -0x1.99deed1ec9071p-57}, {-0x1.2492492492492p-3, -0x1.fd99c8d18269ap-58},
-       {0x1.c71c71c71c717p-4, -0x1.651eee4c4d9dp-61}, {-0x1.745d1745d1649p-4, -0x1.632683d6c44a6p-58},
-       {0x1.3b13b13b11c63p-4, 0x1.bf69c1f8af41dp-58}, {-0x1.11111110e6338p-4, 0x1.3c3e431e8bb68p-61},
-       {0x1.e1e1e1dc45c4ap-5, -0x1.be2db05c77bbfp-59}, {-0x1.af286b8164b4fp-5, 0x1.a4673491f0942p-61},
-       {0x1.86185e9ad4846p-5, 0x1.e12e32d79fceep-59}, {-0x1.642c6d5161faep-5, 0x1.3ce76c1ca03fp-59},
-       {0x1.47ad6f277e5bfp-5, -0x1.abd8d85bdb714p-60}, {-0x1.2f64a2ee8896dp-5, 0x1.ef87d4b615323p-61},
-       {0x1.1a6a2b31741b5p-5, 0x1.a5d9d973547eep-62}, {-0x1.07fbdad65e0a6p-5, -0x1.65ac07f5d35f4p-61},
-       {0x1.ee9932a9a5f8bp-6, 0x1.f8b9623f6f55ap-61}, {-0x1.ce8b5b9584dc6p-6, 0x1.fe5af96e8ea2dp-61},
-       {0x1.ac9cb288087b7p-6, -0x1.450cdfceaf5cap-60}, {-0x1.84b025351f3e6p-6, 0x1.579561b0d73dap-61},
-       {0x1.52f5b8ecdd52bp-6, 0x1.036bd2c6fba47p-60}, {-0x1.163a8c44909dcp-6, 0x1.18f735ffb9f16p-60},
-       {0x1.a400dce3eea6fp-7, -0x1.c90569c0c1b5cp-61}, {-0x1.1caa78ae6db3ap-7, -0x1.4c60f8161ea09p-61},
-       {0x1.52672453c0731p-8, 0x1.834efb598c338p-62}, {-0x1.5850c5be137cfp-9, -0x1.445fc150ca7f5p-63},
-       {0x1.23eb98d22e1cap-10, -0x1.388fbaf1d783p-64}, {-0x1.8f4e974a40741p-12, 0x1.271198a97da34p-66},
-       {0x1.a5cf2e9cf76e5p-14, -0x1.887eb4a63b665p-68}, {-0x1.420c270719e32p-16, 0x1.efd595b27888bp-71},
-       {0x1.3ba2d69b51677p-19, -0x1.4fb06829cdfc7p-73}, {-0x1.29b7e6f676385p-23, -0x1.a783b6de718fbp-77}};
-    double pl, ph = polydd(z2h, z2l, 32, c, &pl);
+    static const double c[][2] = {
+      {0x1p+0, -0x1.f54b39202367p-108}, {-0x1.5555555555555p-2, -0x1.5555555553c5bp-56},
+      {0x1.999999999999ap-3, -0x1.999999a03b7b1p-57}, {-0x1.2492492492492p-3, -0x1.249243845da75p-57},
+      {0x1.c71c71c71c71cp-4, 0x1.c71758a0994cfp-58}, {-0x1.745d1745d1746p-4, 0x1.773a136088f0cp-59},
+      {0x1.3b13b13b13b14p-4, -0x1.80e1a68002b5ap-58}, {-0x1.111111111110fp-4, 0x1.509ec760b1712p-58},
+      {0x1.e1e1e1e1e1d9fp-5, 0x1.ac329985f21c6p-59}, {-0x1.af286bca1a4fbp-5, -0x1.733f50c077ddap-59},
+      {0x1.861861860df4bp-5, -0x1.e3d7be4c4f7efp-59}, {-0x1.642c8590271acp-5, -0x1.f507c4cd57f3dp-59},
+      {0x1.47ae1474e5e95p-5, -0x1.2a2236f400b31p-63}, {-0x1.2f684ba2df0d2p-5, 0x1.c8917e625652ep-60},
+      {0x1.1a7b9462444aep-5, 0x1.9f014770ba99ap-59}, {-0x1.08420542dfdf2p-5, -0x1.269b5b87ea3c6p-60},
+      {0x1.f07b9d85e9e7ap-6, -0x1.382cb6d9e62aap-63}, {-0x1.d41abbafee9bcp-6, -0x1.e34acb821089ap-60},
+      {0x1.bac495a191284p-6, 0x1.71c573cb85acp-60}, {-0x1.a3f05da330b5cp-6, 0x1.89f376cc690d7p-60},
+      {0x1.8f0f71dd71f45p-6, 0x1.d9ec721225064p-61}, {-0x1.7b649e65046fbp-6, -0x1.8fdde9c5935eap-61},
+      {0x1.67ccaafe6a94ep-6, 0x1.01ecd1b84b532p-61}, {-0x1.528df69730b57p-6, -0x1.d8251501b2b7p-60},
+      {0x1.396309aafbd36p-6, 0x1.8bbcce2773e0cp-60}, {-0x1.19fe2fc6ddc6ap-6, -0x1.c40d6f4eeee8bp-61},
+      {0x1.e624313891fc1p-7, 0x1.20cc7590c1a1ep-64}, {-0x1.8af3578592d2fp-7, 0x1.de3b15c37f067p-64},
+      {0x1.296bd710c7f77p-7, 0x1.5c3e4434f420fp-61}, {-0x1.98784ba29866cp-8, 0x1.3a6200b2f6dc8p-62},
+      {0x1.f768a067c89a6p-9, -0x1.ac1c06c977a74p-64}, {-0x1.11f0c2a247746p-9, 0x1.d551cfc3d45bdp-65},
+      {0x1.02e03a233033dp-10, -0x1.23564e0d06dbp-69}, {-0x1.a0dc69bc309bfp-12, 0x1.f756430f06439p-72},
+      {0x1.177dfa90ec884p-13, -0x1.db3bfc5776783p-67}, {-0x1.2ef944b87e2d2p-15, 0x1.19318d105a999p-71},
+      {0x1.fd49cf4251e6ep-18, -0x1.3bf24affec5adp-72}, {-0x1.36fab0b722d3ap-20, 0x1.f3a497841e34ap-75},
+      {0x1.ea66b8828c9d9p-24, -0x1.7fefc41e5a088p-79}, {-0x1.767ab6da14ccfp-28, 0x1.418403c6477f4p-84}};
+    double pl, ph = polydd(z2h, z2l, 40, c, &pl);
     zh *= sgn[gt];
     zl *= sgn[gt];
     ph = muldd(zh,zl,ph,pl,&pl);
     double sh = ph + off[i], sl = ((off[i] - sh) + ph) + pl + offl[i];
-    float rf = sh;
-    double th = rf, dh = sh - th, tm = dh + sl;
-    b64u64_u tth = {.f = th};
-    if(th + th*0x1p-60 == th - th*0x1p-60){
-      tth.u &= (uint64_t) 0x7ff<<52;
-      tth.u -= (uint64_t) 24<<52;
-      if(__builtin_fabs(tm)>tth.f)
-	tm *= 1.25;
-      else
-	tm *= 0.75;
+    sh = fasttwosum(sh,sl, &sl);
+    b64u64_u th = {.f = sh};
+    if(sh + sh*0x1p-60 == sh - sh*0x1p-60){
+      if(sh*sl<0) th.u-=!(th.u&0xfffffff);
+      if(sh*sl>0) th.u|=1;
     }
-    r = th + tm;
+    r = th.f;
   }
   float rf = r;
 #ifdef CORE_MATH_SUPPORT_ERRNO
-  // if rf underflows, and x != 0, set errno=ERANGE
-  if (__builtin_expect (__builtin_fabsf (rf) < 0x1p-126f && x != 0, 0))
-    errno = ERANGE;
+  // if rf underflows, set errno=ERANGE
+  if (__builtin_expect (__builtin_fabsf (rf) < 0x1p-126f, 0))
+    errno = ERANGE; // underflow
 #endif
   return rf;
 }

@@ -5021,6 +5021,12 @@ msgid "Base 2 logarithm of e"
 msgstr ""
 
 #: src/code/irrat.lisp
+msgid ""
+"Returns non-NIL if the special functions are implemented using\n"
+"  core-math instead of openlibm."
+msgstr ""
+
+#: src/code/irrat.lisp
 msgid "Return e raised to the power NUMBER."
 msgstr ""
 
@@ -9116,6 +9122,18 @@ msgid "The ~S structure does not have a default constructor."
 msgstr ""
 
 #: src/code/sharpm.lisp
+msgid "The slot list in #S is not a proper list: ~S"
+msgstr ""
+
+#: src/code/sharpm.lisp
+msgid "The slot name ~S is missing a value in #S: ~S"
+msgstr ""
+
+#: src/code/sharpm.lisp
+msgid "The slot name ~S in #S is not a string designator: ~S"
+msgstr ""
+
+#: src/code/sharpm.lisp
 msgid "Non-list following #S"
 msgstr ""
 
@@ -9850,6 +9868,10 @@ msgstr ""
 
 #: src/code/fd-stream-comp.lisp
 msgid "Cannot convert lone trailing surrogate #x~X to character"
+msgstr ""
+
+#: src/code/fd-stream-comp.lisp
+msgid "Cannot convert invalide surrogate #~x~X to character"
 msgstr ""
 
 #: src/code/pathname.lisp
@@ -13059,14 +13081,6 @@ msgid ""
 msgstr ""
 
 #: src/code/describe.lisp
-msgid "~&~@(~@[~A ~]arguments:~%~)"
-msgstr ""
-
-#: src/code/describe.lisp
-msgid "  There are no arguments."
-msgstr ""
-
-#: src/code/describe.lisp
 msgid "~&Its closure environment is:"
 msgstr ""
 
@@ -13087,7 +13101,15 @@ msgid "~&  Comment: ~A"
 msgstr ""
 
 #: src/code/describe.lisp
+msgid "~&~@(~@[~A ~]arguments:~%~)"
+msgstr ""
+
+#: src/code/describe.lisp
 msgid "  There is no argument information available."
+msgstr ""
+
+#: src/code/describe.lisp
+msgid "  There are no arguments."
 msgstr ""
 
 #: src/code/describe.lisp
@@ -15312,8 +15334,9 @@ msgstr ""
 #: src/code/macros.lisp
 msgid ""
 "If STRING is specified, it must be a string with a fill pointer;\n"
-"   the output is incrementally appended to the string (as if by use of\n"
-"   VECTOR-PUSH-EXTEND)."
+"  the output is incrementally appended to the string (as if by use of\n"
+"  VECTOR-PUSH-EXTEND).  ELEMENT-TYPE is always evaluated, but its value\n"
+"  is ignored when STRING is specified."
 msgstr ""
 
 #: src/code/macros.lisp
