@@ -1058,10 +1058,14 @@
 		   (push *ouch-ptr* escapes)
 		   (ouch-read-buffer ch))))))
 	    (t
-	     (when (and (constituentp char)
+	     ;; Being a package marker is a constituent trait, not a
+	     ;; syntax type: test the secondary attribute, not the
+	     ;; readtable entry.  CHAR-CLASS and its variants classify
+	     ;; constituents the same way, so READ-TOKEN marks the
+	     ;; same characters.
+	     (when (and (not colon)
 			(eql (get-secondary-attribute char)
-			     #.package-delimiter)
-			(not colon))
+			     #.package-delimiter))
 	       (setq colon *ouch-ptr*))
 	     (ouch-read-buffer char))))))
 
@@ -1598,8 +1602,8 @@
 
 (defun read-extended-token (stream &optional (*readtable* *readtable*))
   "For semi-external use: returns 3 values: the string for the token,
-   a flag for whether there was an escape char, and the position of any
-   package delimiter."
+  a flag for whether there was an escape char, and the position of any
+  package delimiter."
   (let ((firstch (read-char stream nil nil t)))
     (cond (firstch
 	   (multiple-value-bind (escapes colon)
