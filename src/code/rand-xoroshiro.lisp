@@ -228,9 +228,9 @@
 ;; X86 has a vop to implement xoroshiro-gen that is about 4.5 times
 ;; faster than the portable lisp version below.  For other
 ;; architectures, we use the portable version until a vop is written.
-#+x86
+#+(or x86 (and sparc sparc-v9))
 (declaim (inline xoroshiro-gen))
-#+x86
+#+(or x86 (and sparc sparc-v9))
 (defun xoroshiro-gen (state)
   _N"Generate the next 64-bit result from the xoroshiro128** generator
   using the state in STATE, a simple-array of 2 double-floats.  The
@@ -240,7 +240,7 @@
 	   (optimize (speed 3) (safety 0)))
   (kernel::random-xoroshiro-update state))
 
-#-x86
+#-(or x86 (and sparc sparc-v9))
 (defun xoroshiro-gen (state)
   _N"Generate the next 64-bit result from the xoroshiro128** generator
   using the state in STATE, a simple-array of 2 double-floats.  The
