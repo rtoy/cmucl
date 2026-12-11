@@ -1058,8 +1058,14 @@
 		   (push *ouch-ptr* escapes)
 		   (ouch-read-buffer ch))))))
 	    (t
+	     ;; Being a package marker is a constituent trait, not a
+	     ;; syntax type: test the secondary attribute, not the
+	     ;; readtable entry.  CHAR-CLASS and its variants classify
+	     ;; constituents the same way, so READ-TOKEN marks the
+	     ;; same characters.
 	     (when (and (not colon)
-			(test-attribute char #.package-delimiter *readtable*))
+			(eql (get-secondary-attribute char)
+			     #.package-delimiter))
 	       (setq colon *ouch-ptr*))
 	     (ouch-read-buffer char))))))
 
