@@ -81,8 +81,13 @@ TEMPLATE_PKG="src/tools/unix-pkg-template.lisp"
 if [ -z "$DEFAULT" ]; then
     # shellcheck disable=SC2006
     case `uname -s` in
-	Linux) ERRNO_FILE="src/tools/errno-linux.lisp"
-	       ;;
+	Linux)
+	    # shellcheck disable=SC2006
+	    case `uname -m` in
+		ppc*|powerpc*) ERRNO_FILE="src/tools/errno-linux-ppc.lisp" ;;
+		*) ERRNO_FILE="src/tools/errno-linux.lisp" ;;
+	    esac
+	    ;;
 	Darwin) ERRNO_FILE="src/tools/errno-darwin.lisp"
 		;;
 	SunOS) ERRNO_FILE="src/tools/errno-solaris.lisp"
