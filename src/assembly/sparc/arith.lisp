@@ -406,9 +406,15 @@
     (inst ldx s0 state (- (* vm:vector-data-offset vm:word-bytes)
 			  vm:other-pointer-type))
     ;; r0 = rotl(s0*5, 7)*9
-    (inst mulx t0 s0 5)
-    (rotlx t0 t0 7 t1)
-    (inst mulx r0 t0 9)
+    ;;
+    ;; But mulx is slow on sparc, so use shifts and adds
+    (inst sllx t0 s0 2)			; t0 = 4*s0
+    (inst add t0 s0)			; t0 = t0 + s0 = 5*s0
+
+    (rotlx t0 t0 7 t1)			; t0 = rotl(t0,7)
+
+    (inst sllx r0 t0 3)			; r0 = 8*t0
+    (inst add r0 t0)			; r0 = r0 + t0 = 9*t0
 
     ;; s1 = s[1] ^ s0
     (inst ldx s1 state (+ (* 1 double-float-bytes)
