@@ -2594,4 +2594,4 @@
 #+(and random-xoroshiro sparc-v9)
 (defknown kernel::random-xoroshiro-update ((simple-array double-float (2)))
   (values (unsigned-byte 32) (unsigned-byte 32))
-  (movable))
+  ())
