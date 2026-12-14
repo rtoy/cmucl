@@ -253,7 +253,7 @@ linux:cross-build:
   needs:
     - job: linux:install
       artifacts: true
-    - job: linux:ansi-test
+    - job: linux:build
       artifacts: false
   artifacts:
     paths:
@@ -277,12 +277,7 @@ linux:test:
   extends: [.unit-test, .linux-needs-build]
 
 linux:exec-test:
-  extends: [.exec-test, .linux]
-  needs:
-    - job: linux:build
-      artifacts: true
-    - job: linux:ansi-test
-      artifacts: false
+  extends: [.exec-test, .linux-needs-build]
 
 linux:cross-test:
   extends: .linux
@@ -299,12 +294,7 @@ linux:cross-test:
     - bin/run-unit-tests.sh -l xdist/bin/lisp 2>&1 | tee cross-test.log
 
 linux:ansi-test:
-  extends: [.ansi-test, .linux]
-  needs:
-    - job: linux:build
-      artifacts: true
-    - job: linux:test
-      artifacts: false
+  extends: [.ansi-test, .linux-needs-build]
 
 linux:benchmark:
   extends: [.benchmark, .linux]
@@ -332,20 +322,10 @@ osx:test:
   extends: [.unit-test, .osx-needs-build]
 
 osx:exec-test:
-  extends: [.exec-test, .osx]
-  needs:
-    - job: osx:build
-      artifacts: true
-    - job: osx:ansi-test
-      artifacts: false
+  extends: [.exec-test, .osx-needs-build]
 
 osx:ansi-test:
-  extends: [.ansi-test, .osx]
-  needs:
-    - job: osx:build
-      artifacts: true
-    - job: osx:test
-      artifacts: false
+  extends: [.ansi-test, .osx-needs-build]
 
 osx:benchmark:
   extends: [.benchmark, .osx]
@@ -402,12 +382,7 @@ ubuntu:test:
   extends: [.unit-test, .ubuntu-needs-build]
 
 ubuntu:ansi-test:
-  extends: [.ansi-test, .ubuntu]
-  needs:
-    - job: ubuntu:build
-      artifacts: true
-    - job: ubuntu:test
-      artifacts: false
+  extends: [.ansi-test, .ubuntu-needs-build]
 
 # Optional job that runs the markdown link checker.  This is optional
 # because it's very slow, of course; you have to run it manually.
