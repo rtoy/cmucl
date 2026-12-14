@@ -1124,29 +1124,7 @@ pi/4    11001001000011111101101010100010001000010110100011000 010001101001100010
   (y (* double-float))
   (e0 c-call:int)
   (nx c-call:int)
-  (prec c-call:int)
-  (ipio2 (* c-call:int)))
-
-;; This is taken from two_over_pi in fdlibm's e_rem_pio2.c.  We do
-;; this here so that the Sparc version doesn't have to compile in
-;; e_rem_pio2, which we don't need.  (But x86 and ppc do.)
-(defconstant two-over-pi
-  (make-array 66 :element-type '(unsigned-byte 32)
-	      :initial-contents
-	      '(#xA2F983 #x6E4E44 #x1529FC #x2757D1 #xF534DD #xC0DB62 
-		#x95993C #x439041 #xFE5163 #xABDEBB #xC561B7 #x246E3A 
-		#x424DD2 #xE00649 #x2EEA09 #xD1921C #xFE1DEB #x1CB129 
-		#xA73EE8 #x8235F5 #x2EBB44 #x84E99C #x7026B4 #x5F7E41 
-		#x3991D6 #x398353 #x39F49C #x845F8B #xBDF928 #x3B1FF8 
-		#x97FFDE #x05980F #xEF2F11 #x8B5A0A #x6D1F6D #x367ECF 
-		#x27CB09 #xB74F46 #x3F669E #x5FEA2D #x7527BA #xC7EBE5 
-		#xF17B3D #x0739F7 #x8A5292 #xEA6BFB #x5FB11F #x8D5D08 
-		#x560330 #x46FC7B #x6BABF0 #xCFBC20 #x9AF436 #x1DA9E3 
-		#x91615E #xE61B08 #x659985 #x5F14A0 #x68408D #xFFD880 
-		#x4D7327 #x310606 #x1556CA #x73A8C9 #x60E27B #xC08C6B 
-		))
-  _N"396 (hex) digits of 2/pi")
-
+  (prec c-call:int))
 
 (let ((y (make-array 3 :element-type 'double-float))
       (parts (make-array 5 :element-type 'double-float)))
@@ -1179,8 +1157,7 @@ pi/4    11001001000011111101101010100010001000010110100011000 010001101001100010
 				 (vector-sap y)
 				 e0
 				 (length parts)
-				 3
-				 (vector-sap two-over-pi))))
+				 3)))
 	   (sum (+ (coerce (aref y 1) 'double-double-float)
 		   (coerce (aref y 0) 'double-double-float))))
       (values n sum (aref y 2)))))
