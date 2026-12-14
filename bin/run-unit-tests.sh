@@ -57,8 +57,8 @@ shift $((OPTIND - 1))
 case `uname -s` in
     Linux)
 	# -t format is [[CC]YY]MMDDhhmm[.ss]
-	touch -t 203804010000 tests/resources/64-bit-timestamp-2038.txt
-	touch -t 210604010000 tests/resources/64-bit-timestamp-2106.txt
+	TZ=UTC0 touch -t 203804010000 tests/resources/64-bit-timestamp-2038.txt
+	TZ=UTC0 touch -t 210604010000 tests/resources/64-bit-timestamp-2106.txt
 	;;
 esac
 

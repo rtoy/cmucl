@@ -8918,8 +8918,8 @@ msgstr ""
 #: src/code/reader.lisp
 msgid ""
 "For semi-external use: returns 3 values: the string for the token,\n"
-"   a flag for whether there was an escape char, and the position of any\n"
-"   package delimiter."
+"  a flag for whether there was an escape char, and the position of any\n"
+"  package delimiter."
 msgstr ""
 
 #: src/code/reader.lisp
