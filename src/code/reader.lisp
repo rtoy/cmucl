@@ -866,13 +866,18 @@
 
 (defun read-internal (&optional (stream *standard-input*) (eof-errorp t)
 		      (eof-value ()) (recursivep ()))
-  (prog1
-      (read-preserving-whitespace-internal stream eof-errorp eof-value recursivep)
-    (let ((whitechar (read-char stream nil eof-object)))
-      (if (and (not (eofp whitechar))
-	       (or (not (whitespacep whitechar))
-		   recursivep))
-	  (unread-char whitechar stream)))))
+  (let ((char (read-preserving-whitespace-internal stream eof-errorp
+						   eof-object recursivep)))
+    (cond ((eofp char) eof-value)
+	  (t
+	   (when (and (not recursivep) (listen stream))
+	     ;; If there is a pending EOF on a terminal, LISTEN will
+	     ;; return true but PEEK-CHAR will see the EOF and return
+	     ;; NIL.
+	     (let ((whitechar (peek-char nil stream nil nil)))
+	       (when (and whitechar (whitespacep whitechar))
+		 (read-char stream))))
+	   char))))
 
 (defun read-delimited-list (endchar &optional
 				    (input-stream *standard-input*)
@@ -1053,10 +1058,14 @@
 		   (push *ouch-ptr* escapes)
 		   (ouch-read-buffer ch))))))
 	    (t
-	     (when (and (constituentp char)
+	     ;; Being a package marker is a constituent trait, not a
+	     ;; syntax type: test the secondary attribute, not the
+	     ;; readtable entry.  CHAR-CLASS and its variants classify
+	     ;; constituents the same way, so READ-TOKEN marks the
+	     ;; same characters.
+	     (when (and (not colon)
 			(eql (get-secondary-attribute char)
-			     #.package-delimiter)
-			(not colon))
+			     #.package-delimiter))
 	       (setq colon *ouch-ptr*))
 	     (ouch-read-buffer char))))))
 
@@ -1593,8 +1602,8 @@
 
 (defun read-extended-token (stream &optional (*readtable* *readtable*))
   "For semi-external use: returns 3 values: the string for the token,
-   a flag for whether there was an escape char, and the position of any
-   package delimiter."
+  a flag for whether there was an escape char, and the position of any
+  package delimiter."
   (let ((firstch (read-char stream nil nil t)))
     (cond (firstch
 	   (multiple-value-bind (escapes colon)

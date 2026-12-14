@@ -22,6 +22,11 @@ ifneq ($(MAKECMDGOALS),errno-defs.lisp)
 endif
 include Config
 
+# Solaris generally has msgfmt, but our sparc machine doesn't;
+# However, it does have gmsgfmt so allow Config to set the correct
+# program.  Default to msgfmt if otherwise not set.
+MSGFMT ?= msgfmt
+
 # Commands used to dump the macros defined in errno.h and to
 # preprocess its input.  The defaults work for gcc and clang.
 #CPP_DUMP_MACROS ?= $(CC) -E -dM -
@@ -272,10 +277,10 @@ translations:
 	    echo ; \
 	    echo '***' Processing $$f.pot:  $$po; \
 	    msgmerge -v ../../src/$$po/$$f.po $$pot -o ../$$po/$$f.po; \
-	    msgfmt -v  ../$$po/$$f.po -o ../$$po/$$f.mo; \
+	    $(MSGFMT) -v  ../$$po/$$f.po -o ../$$po/$$f.mo; \
 	    sort < ../$$po/$$f.po > /tmp/$$$$-updated-$$f.po; \
 	    sort < ../../src/$$po/$$f.po > /tmp/$$$$-orig-$$f.po; \
-	    diff -uwB /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
+	    diff -uw /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
 	    rm -f /tmp/$$$$-updated-$$f.po /tmp/$$$$-orig-$$f.po; \
 	  done; done
 
@@ -294,7 +299,7 @@ translations-update:
 	    echo ; \
 	    echo '***' Processing $$f.pot:  $$po; \
 	    msgmerge -v ../../src/$$po/$$f.po $$pot -o ../../src/$$po/$$f.po; \
-	    msgfmt -v  ../../src/$$po/$$f.po -o ../$$po/$$f.mo; \
+	    $(MSGFMT) -v  ../../src/$$po/$$f.po -o ../$$po/$$f.mo; \
 	  done; done
 
 
