@@ -253,8 +253,12 @@ linux:cross-build:
   needs:
     - job: linux:install
       artifacts: true
-    - job: linux:build
+    - job: linux:test
       artifacts: false
+    - job: linux:ansi-test
+      artifacts: false
+  # Run after the tests, whether they pass or fail.
+  when: always
   artifacts:
     paths:
       - xdist/
@@ -340,17 +344,8 @@ osx:benchmark:
 # Optional job that runs the static analyzer.  It needs the files from
 # the linux-4 directory built in the linux:build job.
 linux:static-analyzer:
-  extends: [.optional-rules, .linux]
+  extends: [.optional-rules, .linux-needs-build]
   stage: analyze
-  needs:
-    - job: linux:build
-      artifacts: true
-    - job: linux:cross-test
-      artifacts: false
-    - job: linux:exec-test
-      artifacts: false
-    - job: linux:benchmark
-      artifacts: false
   artifacts:
     when: always
     paths:
@@ -396,8 +391,8 @@ markdown-link-check:
   # It's ok if this fails; we don't want to declare the entire
   # pipeline as having failed.
   allow_failure: true
-  # Run after all other stages, but don't download any artifacts.
-  dependencies: []
+  # This job doesn't depend on any others.
+  needs: []
   script:
     # Check links in the main repo
     - find . -name \*.md -print0 | xargs -0 -n1 markdown-link-check
