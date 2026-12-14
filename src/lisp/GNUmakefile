@@ -32,14 +32,13 @@ include Config
 OPENLIBM_DIR = openlibm
 CPPFLAGS += -I $(PATH1)/$(OPENLIBM_DIR) -DOPENLIBM_USE_HOST_MATH_H
 
-# Need rem_pio2 routines because double-double routines need these for
+# Need k_rem_pio2.c because double-double routines need this for
 # pi reduction.  This is independent of whether we are using core-math
 # or not.
 REM_PIO2 = $(OPENLIBM_DIR)/k_rem_pio2.c
 
 # openlibm sources
 OPENLIBM_DOUBLE = \
-	$(OPENLIBM_DIR)/e_rem_pio2.c \
 	$(OPENLIBM_DIR)/e_acos.c \
 	$(OPENLIBM_DIR)/e_acosh.c \
 	$(OPENLIBM_DIR)/e_asin.c \
@@ -52,6 +51,7 @@ OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/e_log.c \
 	$(OPENLIBM_DIR)/e_log2.c \
 	$(OPENLIBM_DIR)/e_pow.c \
+	$(OPENLIBM_DIR)/e_rem_pio2.c \
 	$(OPENLIBM_DIR)/e_sinh.c \
 	$(OPENLIBM_DIR)/k_cos.c \
 	$(OPENLIBM_DIR)/k_sin.c \

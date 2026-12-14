@@ -115,6 +115,11 @@ public domain.
     * #703: Use POSIX grep and tar in scripts
     * #710: `float` of a ratio misrounds when bits are shifted out of
             the numerator
+    * #731: Remove `%ieee754-rem-p/2`, which used to exported
+            from the `KERNEL` package, but isn't anymore.  It's not
+            used anywhere in cmucl.
+    * #732:  Fix calls to `__kernel_rem_pio2` which has a different
+            one fewer arg in openlibm than fdlibm.
   * Other changes:
   * Improvements to the PCL implementation of CLOS:
   * Changes to building procedure:
