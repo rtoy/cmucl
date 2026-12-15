@@ -48,8 +48,8 @@
       (declare (ignore st-dev st-ino st-mode st-nlink st-uid st-gid st-rdev st-size
 		       st-ctime st-blksize st-blocks))
       (assert-true ok)
-      (assert-equal 2153718000 st-atime)
-      (assert-equal 2153718000 st-mtime))))
+      (assert-equal 2153692800 st-atime)
+      (assert-equal 2153692800 st-mtime))))
 
 #+linux
 (define-test stat.64-bit-timestamp-2106
@@ -64,5 +64,5 @@
       (declare (ignore st-dev st-ino st-mode st-nlink st-uid st-gid st-rdev
 		       st-ctime st-blksize st-blocks))
       (assert-true ok)
-      (assert-equal 4299548400 st-atime)
-      (assert-equal 4299548400 st-mtime))))
+      (assert-equal 4299523200 st-atime)
+      (assert-equal 4299523200 st-mtime))))
