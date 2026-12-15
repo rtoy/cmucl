@@ -22,6 +22,11 @@ ifneq ($(MAKECMDGOALS),errno-defs.lisp)
 endif
 include Config
 
+# Solaris generally has msgfmt, but our sparc machine doesn't;
+# However, it does have gmsgfmt so allow Config to set the correct
+# program.  Default to msgfmt if otherwise not set.
+MSGFMT ?= msgfmt
+
 # Commands used to dump the macros defined in errno.h and to
 # preprocess its input.  The defaults work for gcc and clang.
 #CPP_DUMP_MACROS ?= $(CC) -E -dM -
@@ -32,12 +37,10 @@ include Config
 OPENLIBM_DIR = openlibm
 CPPFLAGS += -I $(PATH1)/$(OPENLIBM_DIR) -DOPENLIBM_USE_HOST_MATH_H
 
-# Need rem_pio2 routines because double-double routines need these for
+# Need k_rem_pio2.c because double-double routines need this for
 # pi reduction.  This is independent of whether we are using core-math
 # or not.
-REM_PIO2 = \
-	$(OPENLIBM_DIR)/e_rem_pio2.c \
-	$(OPENLIBM_DIR)/k_rem_pio2.c
+REM_PIO2 = $(OPENLIBM_DIR)/k_rem_pio2.c
 
 # openlibm sources
 OPENLIBM_DOUBLE = \
@@ -53,6 +56,7 @@ OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/e_log.c \
 	$(OPENLIBM_DIR)/e_log2.c \
 	$(OPENLIBM_DIR)/e_pow.c \
+	$(OPENLIBM_DIR)/e_rem_pio2.c \
 	$(OPENLIBM_DIR)/e_sinh.c \
 	$(OPENLIBM_DIR)/k_cos.c \
 	$(OPENLIBM_DIR)/k_sin.c \
@@ -70,7 +74,6 @@ OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/s_tanh.c
 
 OPENLIBM_FLOAT = \
-	$(OPENLIBM_DIR)/e_rem_pio2f.c \
 	$(patsubst %.c, %f.c, $(OPENLIBM_DOUBLE))
 
 OPENLIBM_SRCS = $(OPENLIBM_DOUBLE) $(OPENLIBM_FLOAT)
@@ -274,10 +277,10 @@ translations:
 	    echo ; \
 	    echo '***' Processing $$f.pot:  $$po; \
 	    msgmerge -v ../../src/$$po/$$f.po $$pot -o ../$$po/$$f.po; \
-	    msgfmt -v  ../$$po/$$f.po -o ../$$po/$$f.mo; \
+	    $(MSGFMT) -v  ../$$po/$$f.po -o ../$$po/$$f.mo; \
 	    sort < ../$$po/$$f.po > /tmp/$$$$-updated-$$f.po; \
 	    sort < ../../src/$$po/$$f.po > /tmp/$$$$-orig-$$f.po; \
-	    diff -uwB /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
+	    diff -uw /tmp/$$$$-orig-$$f.po /tmp/$$$$-updated-$$f.po || echo "Warning:  $$po/$$f.po changed"; \
 	    rm -f /tmp/$$$$-updated-$$f.po /tmp/$$$$-orig-$$f.po; \
 	  done; done
 
@@ -296,7 +299,7 @@ translations-update:
 	    echo ; \
 	    echo '***' Processing $$f.pot:  $$po; \
 	    msgmerge -v ../../src/$$po/$$f.po $$pot -o ../../src/$$po/$$f.po; \
-	    msgfmt -v  ../../src/$$po/$$f.po -o ../$$po/$$f.mo; \
+	    $(MSGFMT) -v  ../../src/$$po/$$f.po -o ../$$po/$$f.mo; \
 	  done; done
 
 
