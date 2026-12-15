@@ -19,8 +19,10 @@ endif
 CC = clang
 CPP = clang
 CFLAGS += -O2 -Wall
-# core-math needs these.
-CFLAGS += -std=gnu11 -frounding-math
+# core-math needs these.  Ideally, we want -ftrapping-math and
+# -frounding-math like for x86, but these are supported on the version
+# of clang we're using.
+CFLAGS += -std=gnu11
 DEPEND_FLAGS = -MM
 # clang's integrated assembler doesn't understand Sun directives like
 # .seg, so use the system assembler.
