@@ -4,7 +4,9 @@
 #include <sys/asm_linkage.h>
 #include <sys/psw.h>
 #include <sys/trap.h>
-#ifdef __STDC__
+#if defined(__clang__)
+#define FUNCDEF(x)	.type x, @function
+#elif defined(__STDC__)
 #define FUNCDEF(x)	.type x, \#function
 #else
 #define FUNCDEF(x)	.type x, #function
@@ -36,7 +38,7 @@
 #else	
 #define FRAMESIZE (SA(MINFRAME))
 #endif
-        .seg    "text"
+        .text
         .global call_into_lisp
 	FUNCDEF(call_into_lisp)
 call_into_lisp:
@@ -307,7 +309,7 @@ function_end_breakpoint_guts:
 	b	1f
 	nop
 	mov	reg_CSP, reg_OCFP
-	add	4, reg_CSP, reg_CSP
+	add	reg_CSP, 4, reg_CSP
 	mov	4, reg_NARGS
 	mov	reg_NIL, reg_A1
 	mov	reg_NIL, reg_A2
@@ -448,6 +450,8 @@ undefined_foreign_symbol_trap:
         .byte	254
 	.byte	SC_OFFSET_LO(sc_DescriptorReg, reg_A0_NUM)
 	.byte	SC_OFFSET_HI(sc_DescriptorReg, reg_A0_NUM)
+	/* Pad to 4 bytes with zeros; clang's assembler can't pad with nops. */
+	.byte	0, 0, 0
 	.align	4
 					
 #endif
