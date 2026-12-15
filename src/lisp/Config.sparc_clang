@@ -1,0 +1,31 @@
+# -*- Mode: makefile -*-
+
+# Build cmucl using clang.  Sun C and gcc can't compile all of
+# core-math on 32-bit sparc because they don't support 128-bit
+# integers.  clang 14 or later supports _BitInt(128).
+
+include Config.sparc_common
+
+# Use core-math for special functions.
+MATH_LIB = core-math
+
+# clang may default to 64-bit on Solaris.
+CC_V8PLUS = -m32
+ifdef FEATURE_SPARC_V9
+CC_V8PLUS += -mcpu=v9
+AS_V8PLUS = -Wa,-xarch=v8plus
+endif
+
+CC = clang
+CPP = clang
+CFLAGS += -O2 -Wall
+# core-math needs these.
+CFLAGS += -std=gnu11 -frounding-math
+DEPEND_FLAGS = -MM
+# clang's integrated assembler doesn't understand Sun directives like
+# .seg, so use the system assembler.
+ASFLAGS = -g -traditional-cpp -fno-integrated-as $(AS_V8PLUS)
+OS_LINK_FLAGS += -Wl,-M,/usr/lib/ld/map.noexstk
+
+# How to dump macro definitions.
+CPP_DUMP_MACROS ?= $(CC) -E -dM -
