@@ -69,7 +69,9 @@
 (eval-when (compile load eval)
 
 (defun handle-reals (function var)
-  `((((foreach fixnum single-float bignum ratio))
+  `(((rational)
+     (,(symbolicate "RATIONAL-" function) ,var))
+    ((single-float)
      (,(symbolicate function "F") (coerce ,var 'single-float)))
     ((double-float)
      (,function ,var))
@@ -78,6 +80,55 @@
      (,(symbolicate "DD-" function) ,var))))
 
 ); eval-when (compile load eval)
+
+
+;; Functions for rational arguments, used by HANDLE-REALS.  RATIONAL-FOO
+;;; returns the single-float value of FOO for a rational argument.  The
+;;; default is to coerce the argument to a single-float, which overflows
+;;; for large rationals.  Replace the default with a better
+;;; implementation as needed.
+(declaim (inline rational-%exp))
+(defun rational-%exp (x)
+  (%expf (coerce x 'single-float)))
+
+(declaim (inline rational-%sin))
+(defun rational-%sin (x)
+  (%sinf (coerce x 'single-float)))
+
+(declaim (inline rational-%cos))
+(defun rational-%cos (x)
+  (%cosf (coerce x 'single-float)))
+
+(declaim (inline rational-%tan))
+(defun rational-%tan (x)
+  (%tanf (coerce x 'single-float)))
+
+(declaim (inline rational-%atan))
+(defun rational-%atan (x)
+  (%atanf (coerce x 'single-float)))
+
+(declaim (inline rational-%sinh))
+(defun rational-%sinh (x)
+  (%sinhf (coerce x 'single-float)))
+
+(declaim (inline rational-%cosh))
+(defun rational-%cosh (x)
+  (%coshf (coerce x 'single-float)))
+
+(declaim (inline rational-%tanh))
+(defun rational-%tanh (x)
+  (%tanhf (coerce x 'single-float)))
+
+(declaim (inline rational-%asinh))
+(defun rational-%asinh (x)
+  ;; asinh(x) = log(x+sqrt(x^2+1)).  For large x > 0, this is clearly
+  ;; log(2*x).  Also asinh(x) is an odd function.
+  (let ((abs-x (abs x)))
+    (cond ((> abs-x most-positive-single-float)
+	   (* (signum x) (log (* 2 abs-x))))
+	  (t
+	   (%asinhf (coerce x 'single-float))))))
+
 
 
 ;;;; Stubs for the Unix math library.
