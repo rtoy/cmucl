@@ -1210,30 +1210,27 @@
 		    (coerce (* 0.5d0 (%log1p (coerce y 'double-float)))
 			    'single-float))))
 	 (cond ((< u 1)
-		;; atanh(x) for |x| < 1 is real.  Use %atanhf if x is
-		;; exactly representable as a single-float.
-		(cond
-		  ((= (coerce number 'single-float) number)
-		   (%atanhf (coerce number 'single-float)))
-		  (t
-		    ;; atanh(u) = 1/2*log((1+u)/(1-u)) = 1/2*log1p(2*u/(1-u))
-		    (* (signum number)
-		       (half-log1p (/ (* 2 u) (- 1 u)))))))
+		;; atanh(x) for |x| < 1 is real.
+		;;
+		;;   atanh(u) = 1/2*log((1+u)/(1-u)) = 1/2*log1p(2*u/(1-u))
+		(* (signum number)
+		   (half-log1p (/ (* 2 u) (- 1 u)))))
 	       ((= u 1)
 		;; atanh(+/-1) is +/-inf.
-		(%atanhf (coerce number 'single-float)))
+		(coerce (%atanh (coerce number 'double-float))
+			'single-float))
 	       (t
 		;; u > 1.  atanh(u) is complex.
 		;;
 		;;   atanh(u) = 1/2*(log(1 + u) - log(1 - u))
 		;;            = 1/2*(log(1 + u) - (log(u - 1) + pi*i))
-		;;            = 1/2*(log((u + 1)/(u - 1)) + pi*i)
-		;;            = 1/2*log(1 + 2/(u - 1)) + pi/2*i
-		;;            = 1/2*log1p(2/(u-1)) + pi/2*i
+		;;            = 1/2*(log((u + 1)/(u - 1)) - pi*i)
+		;;            = 1/2*log(1 + 2/(u - 1)) - pi/2*i
+		;;            = 1/2*log1p(2/(u-1)) - pi/2*i
 		;;
-		;; Since atanh is odd. when x < -1, we get
+		;; Since atanh is odd, when x < -1, we get
 		;;
-		;;   atanh(x) = -1/2*log1p(2/(u-1)) - pi/2*i
+		;;   atanh(x) = -1/2*log1p(2/(u-1)) + pi/2*i
 		;;
 		(let ((s (signum number)))
 		  (complex (* s

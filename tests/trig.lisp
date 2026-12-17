@@ -802,12 +802,11 @@
   (:tag :atanh)
   (let ((eps (expt 2 -30))
 	(tiny (expt 2 -2000)))
-    ;; |x| < 1, exactly representable
+    ;; |x| < 1
     (assert-eql 0.0 (atanh 0))
     ;; atanh(1/2) = log(3)/2
     (assert-eql 0.54930615 (atanh 1/2))
     (assert-eql -0.54930615 (atanh -1/2))
-    ;; |x| < 1, not representable
     ;; atanh(1/3) = log(2)/2
     (assert-eql 0.3465736 (atanh 1/3))
     (assert-eql -0.3465736 (atanh -1/3))
