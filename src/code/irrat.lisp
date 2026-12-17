@@ -1196,14 +1196,50 @@
     ((complex)
      (complex-acosh number))))
 
+;; atanh(z) = 1/2*(log(1 + z) - log(1 - z))
 (defun atanh (number)
   "Return the hyperbolic arc tangent of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     ;; atanh is complex if |number| > 1
-     (if (or (> number 1) (< number -1))
-	 (complex-atanh number)
-	 (%atanhf (coerce number 'single-float))))
+     (let ((u (abs number)))
+       (flet ((half-log1p (y)
+		;; log1p(y)/2 as a single-float, for rational y >= 0.
+		;; Use double-floats here for accuracy.
+		(if (> y most-positive-double-float)
+		    (* 0.5 (log (1+ y)))
+		    (coerce (* 0.5d0 (%log1p (coerce y 'double-float)))
+			    'single-float))))
+	 (cond ((< u 1)
+		;; atanh(x) for |x| < 1 is real.  Use %atanhf if x is
+		;; exactly representable as a single-float.
+		(cond
+		  ((= (coerce number 'single-float) number)
+		   (%atanhf (coerce number 'single-float)))
+		  (t
+		    ;; atanh(u) = 1/2*log((1+u)/(1-u)) = 1/2*log1p(2*u/(1-u))
+		    (* (signum number)
+		       (half-log1p (/ (* 2 u) (- 1 u)))))))
+	       ((= u 1)
+		;; atanh(+/-1) is +/-inf.
+		(%atanhf (coerce number 'single-float)))
+	       (t
+		;; u > 1.  atanh(u) is complex.
+		;;
+		;;   atanh(u) = 1/2*(log(1 + u) - log(1 - u))
+		;;            = 1/2*(log(1 + u) - (log(u - 1) + pi*i))
+		;;            = 1/2*(log((u + 1)/(u - 1)) + pi*i)
+		;;            = 1/2*log(1 + 2/(u - 1)) + pi/2*i
+		;;            = 1/2*log1p(2/(u-1)) + pi/2*i
+		;;
+		;; Since atanh is odd. when x < -1, we get
+		;;
+		;;   atanh(x) = -1/2*log1p(2/(u-1)) - pi/2*i
+		;;
+		(let ((s (signum number)))
+		  (complex (* s
+			      (half-log1p (/ 2 (- u 1))))
+			   (* (- s)
+			      (coerce (/ pi 2) 'single-float)))))))))
     ((single-float)
      (if (or (> number (coerce 1 '(dispatch-type number)))
 	     (< number (coerce -1 '(dispatch-type number))))

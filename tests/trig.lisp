@@ -794,3 +794,53 @@
       (get-signs (atanh-def #c(2d0 +1d-20)))
     (assert-true (check-signs #'atanh #c(2d0 0d0) tr ti))
     (assert-true (check-signs #'atanh #c(2w0 0w0) tr ti))))
+
+
+
+(define-test atanh.rational
+  "Test atanh for rational arguments in each input range"
+  (:tag :atanh)
+  (let ((eps (expt 2 -30))
+	(tiny (expt 2 -2000)))
+    ;; |x| < 1, exactly representable
+    (assert-eql 0.0 (atanh 0))
+    ;; atanh(1/2) = log(3)/2
+    (assert-eql 0.54930615 (atanh 1/2))
+    (assert-eql -0.54930615 (atanh -1/2))
+    ;; |x| < 1, not representable
+    ;; atanh(1/3) = log(2)/2
+    (assert-eql 0.3465736 (atanh 1/3))
+    (assert-eql -0.3465736 (atanh -1/3))
+    ;; float(1-2^-30) = 1f0, and atanh(1f0) is infinite.
+    ;;
+    ;; atanh(1-2^(-k)) = log(2^(k+1)-1)/2 so atanh(1-2^-30) =
+    ;; log(2^31-1)/2.
+    (assert-eql 10.743781 (atanh (- 1 eps)))
+    (assert-eql -10.743781 (atanh (- eps 1)))
+    ;; 2*u/(1-u) > most-positive-double-float
+    ;; atanh(1-2^-2000) = log(2^2001-1)/2
+    (assert-eql 693.4938 (atanh (- 1 tiny)))
+    (assert-eql -693.4938 (atanh (- tiny 1)))
+    ;; |x| = 1
+    (assert-error 'division-by-zero (atanh 1))
+    (assert-error 'division-by-zero (atanh -1))
+    ;; |x| > 1
+    ;;
+    ;; atanh(2) = log(3)/2 - pi/2*i
+    (assert-eql #c(0.54930615 -1.5707964) (atanh 2))
+    (assert-eql #c(-0.54930615 +1.5707964) (atanh -2))
+    (assert-eql #c(10.743781 -1.5707964) (atanh (+ 1 eps)))
+    (assert-eql #c(-10.743781 1.5707964) (atanh (- -1 eps)))
+    ;; 2/(u-1) > most-positive-double-float
+    ;;
+    ;; atanh(1+2^(-k)) = log(2^(k+1)+1)/2 - pi/2*i
+    (assert-eql #c(693.4938 -1.5707964) (atanh (+ 1 tiny)))
+    (assert-eql #c(-693.4938 1.5707964) (atanh (- -1 tiny)))
+    ;; |x| > most-positive-single-float.  The real part is 1/x, a
+    ;; denormal for 2^130 and 0 for 2^2000.
+    (assert-eql (complex (scale-float 1f0 -130) -1.5707964)
+		(atanh (expt 2 130)))
+    (assert-eql (complex (scale-float -1f0 -130) 1.5707964)
+		(atanh (- (expt 2 130))))
+    (assert-eql #c(0.0 -1.5707964) (atanh (expt 2 2000)))
+    (assert-eql #c(-0.0 1.5707964) (atanh (- (expt 2 2000))))))
