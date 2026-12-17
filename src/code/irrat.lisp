@@ -1096,9 +1096,23 @@
   "Return the arc sine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     (if (or (> number 1) (< number -1))
-	 (complex-asin number)
-	 (%asinf (coerce number 'single-float))))
+     (let ((abs-x (abs number)))
+       (cond ((<= abs-x 1)
+	      (cond ((= abs-x (coerce abs-x 'single-float))
+		     ;; number is exactly representable as a single-float.
+		     (%asinf (coerce number 'single-float)))
+		    (t
+		     ;; Not exactly representable so use atan(x,sqrt(1-x^2))
+		     (coerce (%atan2 (coerce number 'double-float)
+				     (sqrt (coerce (- 1 (* number number)) 'double-float)))
+			     'single-float))))
+	     ((> number 1)
+	      (complex (coerce (/ pi 2) 'single-float)
+		       (- (acosh number))))
+	     (t
+	      ;; number < -1
+	      (complex (coerce (/ pi -2) 'single-float)
+		       (acosh abs-x))))))
     ((single-float)
      (if (or (float-nan-p number)
 	     (and (<= number (coerce 1 '(dispatch-type number)))
@@ -1125,9 +1139,23 @@
   "Return the arc cosine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     (if (or (> number 1) (< number -1))
-	 (complex-acos number)
-	 (%acosf (coerce number 'single-float))))
+     (let ((abs-x (abs number)))
+       (cond ((<= abs-x 1)
+	      (cond ((= abs-x (coerce abs-x 'single-float))
+		     ;; number is exactly representable as a single-float.
+		     (%acosf (coerce number 'single-float)))
+		    (t
+		     ;; Not exactly representable so use atan(x,sqrt(1-x^2))
+		     (coerce (%atan2 (sqrt (coerce (- 1 (* number number)) 'double-float))
+				     (coerce number 'double-float))
+			     'single-float))))
+	     ((> number 1)
+	      (complex 0.0
+		       (acosh number)))
+	     (t
+	      ;; number < -1
+	      (complex (coerce pi 'single-float)
+		       (- (acosh abs-x)))))))
     ((single-float)
      (if (or (float-nan-p number)
 	     (and (<= number (coerce 1 '(dispatch-type number)))

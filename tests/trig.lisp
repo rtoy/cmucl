@@ -849,3 +849,68 @@
     (assert-eql #c(89.415985 3.1415927) (acosh (- big)))
     ;; x < most-negative-single-float
     (assert-eql #c(1386.9875 3.1415927) (acosh (- (expt 2 2000))))))
+
+
+
+(define-test asin.rational
+  "Test asin for rational arguments in each input range"
+  (:tag :asin)
+  (let ((eps (expt 2 -30))
+	(big (rational most-positive-single-float)))
+    ;; |x| <= 1, exactly representable
+    (assert-eql 0.0 (asin 0))
+    ;; asin(1/2) = pi/6
+    (assert-eql 0.5235988 (asin 1/2))
+    (assert-eql -0.5235988 (asin -1/2))
+    (assert-eql 1.5707964 (asin 1))
+    (assert-eql -1.5707964 (asin -1))
+    ;; |x| < 1, not representable
+    (assert-eql 0.3398369 (asin 1/3))
+    (assert-eql -0.3398369 (asin -1/3))
+    ;; float(1-2^-30) = 1f0, but asin(1-2^-30) is not pi/2.
+    (assert-eql 1.5707532 (asin (- 1 eps)))
+    (assert-eql -1.5707532 (asin (- eps 1)))
+    ;; |x| > 1
+    ;;
+    ;; asin(2) = pi/2 - i*log(2+sqrt(3))
+    (assert-eql #c(1.5707964 -1.316958) (asin 2))
+    (assert-eql #c(-1.5707964 1.316958) (asin -2))
+    (assert-eql #c(1.5707964 -4.3158372e-5) (asin (+ 1 eps)))
+    (assert-eql #c(-1.5707964 4.3158372e-5) (asin (- -1 eps)))
+    ;; Each side of most-positive-single-float
+    (assert-eql #c(1.5707964 -89.415985) (asin big))
+    (assert-eql #c(1.5707964 -89.415985) (asin (1+ big)))
+    (assert-eql #c(1.5707964 -1386.9875) (asin (expt 2 2000)))
+    (assert-eql #c(-1.5707964 1386.9875) (asin (- (expt 2 2000))))))
+
+(define-test acos.rational
+  "Test acos for rational arguments in each input range"
+  (:tag :acos)
+  (let ((eps (expt 2 -30))
+	(big (rational most-positive-single-float)))
+    ;; |x| <= 1, exactly representable
+    (assert-eql 1.5707964 (acos 0))
+    ;; acos(1/2) = pi/3
+    (assert-eql 1.0471976 (acos 1/2))
+    (assert-eql 2.0943952 (acos -1/2))
+    (assert-eql 0.0 (acos 1))
+    (assert-eql 3.1415927 (acos -1))
+    ;; |x| < 1, not representable
+    (assert-eql 1.2309594 (acos 1/3))
+    (assert-eql 1.9106332 (acos -1/3))
+    ;; float(1-2^-30) = 1f0, but acos(1-2^-30) is not 0.
+    (assert-eql 4.3158372e-5 (acos (- 1 eps)))
+    (assert-eql 3.1415496 (acos (- eps 1)))
+    ;; |x| > 1
+    ;;
+    ;; acos(2) = i*log(2+sqrt(3))
+    (assert-eql #c(0.0 1.316958) (acos 2))
+    (assert-eql #c(3.1415927 -1.316958) (acos -2))
+    (assert-eql #c(0.0 4.3158372e-5) (acos (+ 1 eps)))
+    (assert-eql #c(3.1415927 -4.3158372e-5) (acos (- -1 eps)))
+    ;; Each side of most-positive-single-float
+    (assert-eql #c(0.0 89.415985) (acos big))
+    (assert-eql #c(0.0 89.415985) (acos (1+ big)))
+    (assert-eql #c(0.0 1386.9875) (acos (expt 2 2000)))
+    (assert-eql #c(3.1415927 -1386.9875) (acos (- (expt 2 2000))))))
+
