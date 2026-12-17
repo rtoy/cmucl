@@ -108,7 +108,8 @@
   ;; atan(x) rounds to +/- pi/2 when |x| > 6.3e7, approximately.  Clamp
   ;; x to [-10^8, 10^8] so that coercing a large rational doesn't
   ;; overflow.
-  (%atanf (coerce (max -100000000 (min x 100000000)) 'single-float)))
+  (coerce (%atan (coerce (max -100000000 (min x 100000000)) 'double-float))
+	  'single-float))
 
 (declaim (inline rational-%sinh))
 (defun rational-%sinh (x)
@@ -1171,12 +1172,7 @@
 	   (and (floatp z)
 		(or (float-nan-p z)
 		    (float-infinity-p z)
-		    (zerop z))))
-	 (single-float-exact-p (z)
-	   ;; True if Z can be exactly represented as a single-float.
-	   (or (typep z 'single-float)
-	       (and (<= (abs z) most-positive-single-float)
-		    (= (coerce z 'single-float) z)))))
+		    (zerop z)))))
     ;; Y1 and X1 have the same atan2 as Y and X, but don't overflow when
     ;; coerced to a float.
     (multiple-value-bind (y1 x1)
@@ -1214,12 +1210,6 @@
 		 (typep x 'double-float))
 	     (%atan2 (coerce y1 'double-float)
 		     (coerce x1 'double-float)))
-	    ((and (single-float-exact-p y1)
-		  (single-float-exact-p x1))
-	     ;; Use %atan2f to get correctly rounded result with
-	     ;; core-math.
-	     (%atan2f (coerce y1 'single-float)
-		      (coerce x1 'single-float)))
 	    (t
 	     (coerce (%atan2 (coerce y1 'double-float)
 			     (coerce x1 'double-float))

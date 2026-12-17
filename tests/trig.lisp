@@ -692,7 +692,7 @@
   (assert-eql (- pi) (atan -0d0 -0d0))
   (assert-eql (/ pi 2) (atan 1d0 -0d0))
   (assert-eql (/ pi -2) (atan -1d0 0d0))
-  ;; Not exactly representable as single-floats. atan(1/2)
+  ;; Ratios.  atan(1/2)
   (assert-eql 0.4636476 (atan 1/3 2/3))
   (assert-eql 0.4636476 (atan 1/4 1/2))
   (assert-eql 0.4636476 (atan 1/4 0.5f0))
