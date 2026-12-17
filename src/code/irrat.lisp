@@ -117,7 +117,11 @@
 
 (declaim (inline rational-%tanh))
 (defun rational-%tanh (x)
-  (%tanhf (coerce x 'single-float)))
+  ;; tanh(x) rounds +/- 1 when |x| > 13*log(2), about 9.01.  Clamp x
+  ;; to [-100, 100] so that coercing a large rational doesn't
+  ;; overflow.  Then calling %tanhf will still signal inexact, as
+  ;; before.
+  (%tanhf (coerce (max -100 (min x 100)) 'single-float)))
 
 (declaim (inline rational-%asinh))
 (defun rational-%asinh (x)

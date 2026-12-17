@@ -849,3 +849,26 @@
     (assert-eql #c(89.415985 3.1415927) (acosh (- big)))
     ;; x < most-negative-single-float
     (assert-eql #c(1386.9875 3.1415927) (acosh (- (expt 2 2000))))))
+
+
+
+(define-test tanh.large-rational
+  "Test tanh for large rational arguments"
+  (:tag :issues :tanh)
+  (let ((x (expt 2 2000)))
+    (assert-eql 1.0 (tanh x))
+    (assert-eql -1.0 (tanh (- x))))
+  (let ((x (/ (expt 2 2001) 3)))
+    (assert-eql 1.0 (tanh x))
+    (assert-eql -1.0 (tanh (- x))))
+  ;; Each side of the boundary
+  (assert-eql 1.0 (tanh 100))
+  (assert-eql -1.0 (tanh -100))
+  (assert-eql 1.0 (tanh 101))
+  (assert-eql -1.0 (tanh -101))
+  ;; The result is +/-1, but it's not exact.
+  (let ((x (expt 2 2000)))
+    (ext:with-float-traps-enabled (:inexact)
+      (assert-error 'floating-point-inexact (tanh x))
+      (assert-error 'floating-point-inexact (tanh (- x))))))
+ 
