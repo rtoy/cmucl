@@ -847,3 +847,63 @@
     (assert-eql #c(89.415985 3.1415927) (acosh (- big)))
     ;; x < most-negative-single-float
     (assert-eql #c(1386.9875 3.1415927) (acosh (- (expt 2 2000))))))
+
+
+(define-test exp.large-rational
+  "Test exp for large rational arguments"
+  (:tag :issues :exp)
+  (assert-eql 1.6516363e38 (exp 88))
+  (assert-eql 6.054601e-39 (exp -88))
+  (assert-eql 1.3956125 (exp 1/3))
+  (assert-eql 0.71653134 (exp -1/3))
+  ;; Each side of the clamp boundary
+  (assert-eql 0.0 (exp -128))
+  (assert-eql 0.0 (exp -129))
+  (assert-eql 0.0 (exp (- (expt 2 2000))))
+  (assert-eql 0.0 (exp (- (/ (expt 2 2001) 3))))
+  ;; Overflows when the double-float result is converted to single
+  (assert-error 'floating-point-overflow (exp 100))
+  (assert-error 'floating-point-overflow (exp 128))
+  (assert-error 'floating-point-overflow (exp 129))
+  (assert-error 'floating-point-overflow (exp (expt 2 2000)))
+  (assert-error 'floating-point-overflow (exp (/ (expt 2 2001) 3))))
+
+
+(define-test sinh.large-rational
+  "Test sinh for large rational arguments"
+  (:tag :issues :sinh)
+  (assert-eql 8.2581813e37 (sinh 88))
+  (assert-eql -8.2581813e37 (sinh -88))
+  (assert-eql 0.33954057 (sinh 1/3))
+  (assert-eql -0.33954057 (sinh -1/3))
+  ;; Overflows when the double-float result is converted to single
+  (assert-error 'floating-point-overflow (sinh 100))
+  ;; Each side of the clamp boundary
+  (assert-error 'floating-point-overflow (sinh 128))
+  (assert-error 'floating-point-overflow (sinh -128))
+  (assert-error 'floating-point-overflow (sinh 129))
+  (assert-error 'floating-point-overflow (sinh -129))
+  (assert-error 'floating-point-overflow (sinh (expt 2 2000)))
+  (assert-error 'floating-point-overflow (sinh (- (expt 2 2000))))
+  (assert-error 'floating-point-overflow (sinh (/ (expt 2 2001) 3)))
+  (assert-error 'floating-point-overflow (sinh (- (/ (expt 2 2001) 3)))))
+
+
+(define-test cosh.large-rational
+  "Test cosh for large rational arguments"
+  (:tag :issues :cosh)
+  (assert-eql 8.2581813e37 (cosh 88))
+  (assert-eql 8.2581813e37 (cosh -88))
+  (assert-eql 1.0560719 (cosh 1/3))
+  (assert-eql 1.0560719 (cosh -1/3))
+  ;; Overflows when the double-float result is converted to single
+  (assert-error 'floating-point-overflow (cosh 100))
+  ;; Each side of the clamp boundary
+  (assert-error 'floating-point-overflow (cosh 128))
+  (assert-error 'floating-point-overflow (cosh -128))
+  (assert-error 'floating-point-overflow (cosh 129))
+  (assert-error 'floating-point-overflow (cosh -129))
+  (assert-error 'floating-point-overflow (cosh (expt 2 2000)))
+  (assert-error 'floating-point-overflow (cosh (- (expt 2 2000))))
+  (assert-error 'floating-point-overflow (cosh (/ (expt 2 2001) 3)))
+  (assert-error 'floating-point-overflow (cosh (- (/ (expt 2 2001) 3)))))

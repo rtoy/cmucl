@@ -89,7 +89,13 @@
 ;;; implementation as needed.
 (declaim (inline rational-%exp))
 (defun rational-%exp (x)
-  (%expf (coerce x 'single-float)))
+  ;; exp(x) overflows a single-float when x > 88.73 and underflows to
+  ;; 0 when x < -103.98.  Clamp x to [-128, 128] so that coercing a
+  ;; large rational doesn't overflow.  Converting the result to a
+  ;; single-float will still signal overflow or underflow as
+  ;; appropriate.
+  (coerce (%exp (coerce (max -128 (min x 128)) 'double-float))
+	  'single-float))
 
 (declaim (inline rational-%sin))
 (defun rational-%sin (x)
@@ -109,11 +115,21 @@
 
 (declaim (inline rational-%sinh))
 (defun rational-%sinh (x)
-  (%sinhf (coerce x 'single-float)))
+  ;; sinh(x) overflows a single-float when |x| > 89.42.  Clamp x to
+  ;; [-128, 128] so that coercing a large rational doesn't overflow.
+  ;; Converting the result to a single-float will still signal
+  ;; overflow.
+  (coerce (%sinh (coerce (max -128 (min x 128)) 'double-float))
+	  'single-float))
 
 (declaim (inline rational-%cosh))
 (defun rational-%cosh (x)
-  (%coshf (coerce x 'single-float)))
+  ;; cosh(x) overflows a single-float when |x| > 89.42.  Clamp x to
+  ;; [-128, 128] so that coercing a large rational doesn't overflow.
+  ;; Converting the result to a single-float will still signal
+  ;; overflow.
+  (coerce (%cosh (coerce (max -128 (min x 128)) 'double-float))
+	  'single-float))
 
 (declaim (inline rational-%tanh))
 (defun rational-%tanh (x)
