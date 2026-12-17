@@ -1098,16 +1098,11 @@
     ((rational)
      (let ((abs-x (abs number)))
        (cond ((<= abs-x 1)
-	      ;; |x| <= 1.  If x is exactly representable by a
-	      ;; single-float, use %asinf to get correctly rounded
-	      ;; result (with core-math).  If not, use atan2(x,
-	      ;; sqrt(1-x^2)), which follows from the geometry.
-	      (cond ((= abs-x (coerce abs-x 'single-float))
-		     (%asinf (coerce number 'single-float)))
-		    (t
-		     (coerce (%atan2 (coerce number 'double-float)
-				     (sqrt (coerce (- 1 (* number number)) 'double-float)))
-			     'single-float))))
+	      ;; |x| <= 1.  Use atan2(x, sqrt(1-x^2)), which follows
+	      ;; from the geometry.
+	      (coerce (%atan2 (coerce number 'double-float)
+			      (sqrt (coerce (- 1 (* number number)) 'double-float)))
+		      'single-float))
 	     ((> number 1)
 	      ;; asin(x) = pi/2 - i*acosh(x)
 	      (complex (coerce (/ pi 2) 'single-float)
@@ -1145,17 +1140,11 @@
     ((rational)
      (let ((abs-x (abs number)))
        (cond ((<= abs-x 1)
-	      ;; |x| <= 1.  If x is exactly representable by a
-	      ;; single-float, use %acosf to get correctly rounded
-	      ;; result (with core-math).  If not, use
-	      ;; atan2(sqrt(1-x^2),x), which follows from the
-	      ;; geometry.
-	      (cond ((= abs-x (coerce abs-x 'single-float))
-		     (%acosf (coerce number 'single-float)))
-		    (t
-		     (coerce (%atan2 (sqrt (coerce (- 1 (* number number)) 'double-float))
-				     (coerce number 'double-float))
-			     'single-float))))
+	      ;; |x| <= 1.  Use atan2(sqrt(1-x^2), x), which follows
+	      ;; from the geometry.
+	      (coerce (%atan2 (sqrt (coerce (- 1 (* number number)) 'double-float))
+			      (coerce number 'double-float))
+		      'single-float))
 	     ((> number 1)
 	      ;; acos(x) = i*acosh(x)
 	      (complex 0.0
