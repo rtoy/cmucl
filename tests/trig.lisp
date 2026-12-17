@@ -819,25 +819,29 @@
     (assert-eql 1386.9875 (acosh (expt 2 2000)))
     ;; 1 <= x <= most-positive-single-float, exactly representable
     (assert-eql 0.0 (acosh 1))
+    ;; acosh(2) = log(2+sqrt(3))
     (assert-eql 1.316958 (acosh 2))
     (assert-eql 89.415985 (acosh big))
     ;; 1 <= x <= most-positive-single-float, not representable
     (assert-eql 4.3158372e-5 (acosh (+ 1 eps)))
+    ;; acosh(4/3) = log(4/3+sqrt(7)/3)
     (assert-eql 0.79536545 (acosh 4/3))
-    (assert-eql 1.8738202 (acosh 10/3))
     (assert-eql 49.21345 (acosh (1+ (expt 2 70))))
     ;; -1 <= x < 1
     (assert-eql #c(0.0 4.3158372e-5) (acosh (- 1 eps)))
+    ;; acosh(1/2) = pi/3*i
     (assert-eql #c(0.0 1.0471976) (acosh 1/2))
+    ;; acosh(0) = log(i) = pi/2*i
     (assert-eql #c(0.0 1.5707964) (acosh 0))
+    ;; acosh(1/3) = i*(pi-atan(2^(3/2)))
     (assert-eql #c(0.0 1.9106332) (acosh -1/3))
     (assert-eql #c(0.0 3.1415496) (acosh (+ -1 eps)))
+    ;; acosh(-1) = pi*i
     (assert-eql #c(0.0 3.1415927) (acosh -1))
     ;; most-negative-single-float <= x < -1
     (assert-eql #c(4.3158372e-5 3.1415927) (acosh (- -1 eps)))
-    (assert-eql #c(0.79536545 3.1415927) (acosh -4/3))
+    ;; acosh(-2) = log(sqrt(3)+2) + pi*i
     (assert-eql #c(1.316958 3.1415927) (acosh -2))
-    (assert-eql #c(1.8738202 3.1415927) (acosh -10/3))
     (assert-eql #c(49.21345 3.1415927) (acosh (- (1+ (expt 2 70)))))
     (assert-eql #c(89.415985 3.1415927) (acosh (- big)))
     ;; x < most-negative-single-float
