@@ -105,7 +105,10 @@
 
 (declaim (inline rational-%atan))
 (defun rational-%atan (x)
-  (%atanf (coerce x 'single-float)))
+  ;; atan(x) rounds to +/- pi/2 when |x| > 6.3e7, approximately.  Clamp
+  ;; x to [-10^8, 10^8] so that coercing a large rational doesn't
+  ;; overflow.
+  (%atanf (coerce (max -100000000 (min x 100000000)) 'single-float)))
 
 (declaim (inline rational-%sinh))
 (defun rational-%sinh (x)
@@ -1151,39 +1154,105 @@
      (complex-acos number))))
 
 
+;; Two-arg atan.
+(defun atan2 (y x)
+  "Return the arc tangent of Y/X, using the signs of Y and X to determine
+  the quadrant."
+  (labels ((out-of-range-p (z)
+	     ;; True if Z is a non-zero rational that is too large or
+	     ;; too small to be a normalized double-float.
+	     (typecase z
+	       (fixnum
+		nil)
+	       (rational
+		(not (<= least-positive-normalized-double-float
+			 (abs z)
+			 most-positive-double-float)))))
+	   (special-float-p (z)
+	     (and (floatp z)
+		  (or (float-nan-p z)
+		      (float-infinity-p z)
+		      (zerop z))))
+	   (scale-args (y x)
+	     ;; Returns two values with the same atan2 as Y and X, but
+	     ;; that don't overflow when coerced to a float.
+	     (cond ((not (or (out-of-range-p y) (out-of-range-p x)))
+		    (values y x))
+		   ((or (special-float-p y) (special-float-p x))
+		    ;; One arg is a float zero, infinity, or NaN, so
+		    ;; only the sign of the rational arg matters.
+		    (values (if (rationalp y) (signum y) y)
+			    (if (rationalp x) (signum x) x)))
+		   (t
+		    ;; atan2(y,x) = atan2(y/m,x/m) for any m > 0.  Let
+		    ;; m = max(|y|,|x|).  Then one arg is +/-1 and the
+		    ;; magnitude of the other is at most 1.  The
+		    ;; division is exact because everything is rational.
+		    (let* ((y (rational y))
+			   (x (rational x))
+			   (m (max (abs y) (abs x)))
+			   (x/m (/ x m)))
+		      ;; If x/m is tiny, the result is +/-pi/2, so use 0
+		      ;; to prevent overflow when DD-%ATAN2 computes y/x.
+		      (values (/ y m)
+			      (if (< (abs x/m) 1d-100) 0 x/m))))))
+	   (single-float-exact-p (z)
+	     ;; True if Z can be exactly represented as a single-float.
+	     (or (typep z 'single-float)
+		 (and (<= (abs z) most-positive-single-float)
+		      (= (coerce z 'single-float) z))))
+	   (scaled-atan2f (y x)
+	     (multiple-value-bind (y x)
+		 (scale-args y x)
+	       (if (and (single-float-exact-p y)
+			(single-float-exact-p x))
+		   ;; Use %atan2f to get correctly rounded result with
+		   ;; core-math.
+		   (%atan2f (coerce y 'single-float)
+			    (coerce x 'single-float))
+		   (coerce (%atan2 (coerce y 'double-float)
+				   (coerce x 'double-float))
+			   'single-float))))
+	   (scaled-atan2 (y x)
+	     (multiple-value-bind (y x)
+		 (scale-args y x)
+	       (%atan2 (coerce y 'double-float)
+		       (coerce x 'double-float))))
+	   #+double-double
+	   (dd-scaled-atan2 (y x)
+	     (multiple-value-bind (y x)
+		 (scale-args y x)
+	       (dd-%atan2 (if (out-of-range-p y)
+			      ;; Y is tiny.  Preserve the sign in case it
+			      ;; underflows to zero.
+			      (kernel:%make-double-double-float
+			       (coerce y 'double-float) 0d0)
+			      (coerce y 'double-double-float))
+			  (coerce x 'double-double-float)))))
+    ;; Both X and Y must be real numbers.
+    (number-dispatch ((y real) (x real))
+      ((double-float
+	(foreach double-float single-float rational))
+       (scaled-atan2 y x))
+      (((foreach single-float rational)
+	double-float)
+       (scaled-atan2 y x))
+      (((foreach single-float rational)
+	(foreach single-float rational))
+       (scaled-atan2f y x))
+      #+double-double
+      ((double-double-float
+	(foreach double-double-float double-float single-float rational))
+       (dd-scaled-atan2 y x))
+      #+double-double
+      (((foreach double-float single-float rational)
+	double-double-float)
+       (dd-scaled-atan2 y x)))))
+
 (defun atan (y &optional (x nil xp))
   "Return the arc tangent of Y if X is omitted or Y/X if X is supplied."
   (if xp
-      (flet ((atan2 (y x)
-	       (declare (type double-float y x)
-			(values double-float))
-	       (if (zerop x)
-		   (if (zerop y)
-		       (if (plusp (float-sign x))
-			   y
-			   (float-sign y pi))
-		       (float-sign y (/ pi 2)))
-		   (%atan2 y x))))
-	;; If X is given, both X and Y must be real numbers.
-	(number-dispatch ((y real) (x real))
-	  ((double-float
-	    (foreach double-float single-float fixnum bignum ratio))
-	   (atan2 y (coerce x 'double-float)))
-	  (((foreach single-float fixnum bignum ratio)
-	    double-float)
-	   (atan2 (coerce y 'double-float) x))
-	  (((foreach single-float fixnum bignum ratio)
-	    (foreach single-float fixnum bignum ratio))
-	   (coerce (atan2 (coerce y 'double-float) (coerce x 'double-float))
-		   'single-float))
-	  #+double-double
-	  ((double-double-float
-	    (foreach double-double-float double-float single-float fixnum bignum ratio))
-	   (dd-%atan2 y (coerce x 'double-double-float)))
-	  #+double-double
-	  (((foreach double-float single-float fixnum bignum ratio)
-	    double-double-float)
-	   (dd-%atan2 (coerce y 'double-double-float) x))))
+      (atan2 y x)
       (number-dispatch ((y number))
 	(handle-reals %atan y)
 	((complex)

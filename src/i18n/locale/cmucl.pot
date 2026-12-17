@@ -5095,6 +5095,12 @@ msgid "Return the arc cosine of NUMBER."
 msgstr ""
 
 #: src/code/irrat.lisp
+msgid ""
+"Return the arc tangent of Y/X, using the signs of Y and X to determine\n"
+"  the quadrant."
+msgstr ""
+
+#: src/code/irrat.lisp
 msgid "Return the arc tangent of Y if X is omitted or Y/X if X is supplied."
 msgstr ""
 

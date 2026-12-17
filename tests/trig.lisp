@@ -653,6 +653,134 @@
     (assert-true (check-signs #'atan #c(0d0 2d0) tr ti))
     (assert-true (check-signs #'atan #c(0d0 2w0) tr ti))))
 
+(define-test atan.large-rational
+  "Test one-arg atan for large rational arguments"
+  (:tag :issues :atan)
+  (let ((x (expt 2 2000)))
+    (assert-eql 1.5707964 (atan x))
+    (assert-eql -1.5707964 (atan (- x))))
+  (let ((x (/ (expt 2 2001) 3)))
+    (assert-eql 1.5707964 (atan x))
+    (assert-eql -1.5707964 (atan (- x))))
+  ;; Each side of where the arg is clamped
+  (assert-eql 1.5707964 (atan 100000000))
+  (assert-eql 1.5707964 (atan 100000001))
+  (assert-eql -1.5707964 (atan -100000000))
+  (assert-eql -1.5707964 (atan -100000001))
+  ;; Not clamped.  atan(10^7) = pi/2 - 1e-7
+  (assert-eql 1.5707963 (atan 10000000)))
+
+(define-test atan2.result-type
+  "Test two-arg atan for each combination of arg types"
+  (:tag :atan)
+  ;; atan(1/2)
+  (dolist (y '(1 1f0))
+    (dolist (x '(2 2f0))
+      (assert-eql 0.4636476 (atan y x) y x)))
+  (assert-eql 0.4636476 (phase #c(2f0 1f0)))
+  ;; Signed zeroes
+  (assert-eql 0f0 (atan 0f0 1f0))
+  (assert-eql -0f0 (atan -0f0 1f0))
+  (assert-eql 3.1415927 (atan 0f0 -1f0))
+  (assert-eql -3.1415927 (atan -0f0 -1f0))
+  (assert-eql 0f0 (atan 0f0 0f0))
+  (assert-eql 3.1415927 (atan 0f0 -0f0))
+  (assert-eql 1.5707964 (atan 1f0 -0f0))
+  (assert-eql 0d0 (atan 0d0 0d0))
+  (assert-eql -0d0 (atan -0d0 0d0))
+  (assert-eql pi (atan 0d0 -0d0))
+  (assert-eql (- pi) (atan -0d0 -0d0))
+  (assert-eql (/ pi 2) (atan 1d0 -0d0))
+  (assert-eql (/ pi -2) (atan -1d0 0d0))
+  ;; Not exactly representable as single-floats. atan(1/2)
+  (assert-eql 0.4636476 (atan 1/3 2/3))
+  (assert-eql 0.4636476 (atan 1/4 1/2))
+  (assert-eql 0.4636476 (atan 1/4 0.5f0))
+  (assert-eql 0.4636476 (atan 0.25f0 1/2))
+  (dolist (x '(2 2f0 2d0))
+    (assert-eql 0.4636476090008061d0 (atan 1d0 x) x))
+  (dolist (y '(1 1f0))
+    (assert-eql 0.4636476090008061d0 (atan y 2d0) y))
+  (assert-eql 0.4636476090008061d0 (atan 1/4 0.5d0))
+  (assert-eql 0.4636476090008061d0 (atan 0.25d0 1/2))
+  #+double-double
+  (let ((expected (atan 1w0 2w0)))
+    (dolist (x '(2 2f0 2d0))
+      (assert-eql expected (atan 1w0 x) x))
+    (dolist (y '(1 1f0 1d0))
+      (assert-eql expected (atan y 2w0) y))))
+
+(define-test atan2.large-rational
+  "Test two-arg atan for large rational arguments"
+  (:tag :issues :atan)
+  (let ((big (expt 2 2000)))
+    ;; Only y is large
+    (assert-eql 1.5707964 (atan big 1))
+    (assert-eql 1.5707964 (atan big -1))
+    (assert-eql -1.5707964 (atan (- big) 1))
+    (assert-eql 1.5707964 (atan big 0))
+    (assert-eql -1.5707964 (atan (- big) 0))
+    ;; Only x is large
+    (assert-eql 0.0 (atan 1 big))
+    (assert-eql -0.0 (atan -1 big))
+    (assert-eql 0.0 (atan 0 big))
+    (assert-eql 3.1415927 (atan 1 (- big)))
+    (assert-eql -3.1415927 (atan -1 (- big)))
+    (assert-eql 3.1415927 (atan 0 (- big)))
+    ;; Both are large, in each quadrant.  atan(1/2) = 0.46364760900...
+    (assert-eql 0.4636476 (atan big (* 2 big)))
+    (assert-eql 2.6779451 (atan big (* -2 big)))
+    (assert-eql -0.4636476 (atan (- big) (* 2 big)))
+    (assert-eql -2.6779451 (atan (- big) (* -2 big)))
+    (assert-eql 0.7853982 (atan big big))
+    ;; Large ratios. atan(3/5)
+    (assert-eql 0.5404195 (atan (/ big 5) (/ big 3)))))
+
+(define-test atan2.small-rational
+  "Test two-arg atan for rationals that underflow a double-float"
+  (:tag :issues :atan)
+  (let ((tiny (expt 2 -2000)))
+    (assert-eql 0.7853982 (atan tiny tiny))
+    (assert-eql 2.3561945 (atan tiny (- tiny)))
+    (assert-eql 0.4636476 (atan tiny (* 2 tiny)))
+    (assert-eql 1.5707964 (atan 1 tiny))
+    (assert-eql 0.0 (atan tiny 1))
+    (assert-eql -3.1415927 (atan (- tiny) -1))))
+
+(define-test atan2.large-rational-and-float
+  "Test two-arg atan for a large rational and a float"
+  (:tag :issues :atan)
+  (let ((big (expt 2 2000)))
+    ;; single-float
+    (assert-eql 1.5707964 (atan big 1f0))
+    (assert-eql 0.0 (atan 1f0 big))
+    (assert-eql 3.1415927 (atan 1f0 (- big)))
+    ;; double-float
+    (assert-eql (/ pi 2) (atan big 1d0))
+    (assert-eql 0d0 (atan 1d0 big))
+    (assert-eql pi (atan 1d0 (- big)))
+    (assert-eql (/ pi 4) (atan (scale-float 1d0 1023) (expt 2 1023)))
+    ;; The rational is too large, but the quotient is not negligible.
+    (assert-eql 0.4636476090008061d0
+		(atan (scale-float 1d0 1023) (expt 2 1024)))
+    ;; The sign of a float zero matters
+    (assert-eql (/ pi 2) (atan big -0d0))
+    (assert-eql -0d0 (atan -0d0 big))
+    (assert-eql (- pi) (atan -0d0 (- big)))
+    ;; Infinity
+    (assert-eql (/ pi 2)
+		(atan ext:double-float-positive-infinity big))
+    (assert-eql 0d0
+		(atan big ext:double-float-positive-infinity))
+    ;; double-double-float
+    #+double-double
+    (progn
+      (assert-eql kernel::dd-pi/2 (atan big 1w0))
+      (assert-eql kernel::dd-pi/2 (atan (expt 2 1030) 1w0))
+      (assert-eql 0w0 (atan 1w0 big))
+      (assert-eql kernel:dd-pi (atan 1w0 (- big)))
+      (assert-eql (- kernel:dd-pi) (atan -1w0 (- big))))))
+
 ;; asinh(z) = log(z + sqrt(1+z^2))
 ;;
 ;; The branch cut is the imaginary axis with |y| > 1. For y > 1, asinh
