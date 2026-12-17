@@ -1227,10 +1227,66 @@
   "Return the hyperbolic arc cosine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     ;; acosh is complex if number < 1
-     (if (< number 1)
-	 (complex-acosh number)
-	 (%acoshf (coerce number 'single-float))))
+     ;; Handle acosh of rational specially.  Recall that
+     ;;
+     ;;   acosh(z) = 2*log(sqrt((z+1)/2)+sqrt((z-1)/2))
+     ;;
+     ;; These are the domains that need special handling
+     ;;
+     ;;   most-positive-single-float < number
+     ;;   number < most-negative-single-float
+     ;;   1 <= number <= most-positive-single-float
+     ;;   -1 <= number < 1
+     ;;   most-negative-single-float <= number < -1
+     ;;
+     ;; When number >=1 and is exactly respresentable by a
+     ;; single-float, use %acoshf to get correctly rounded results
+     ;; with core-math.
+     (cond ((< most-positive-single-float number)
+	    ;; acosh(z) = log(z+sqrt(z^2-1))
+	    ;;          = log(2*z)
+	    ;; when z is large
+	    (log (* 2 number)))
+	   ((< number most-negative-single-float)
+	    (complex (log (* -2 number))
+		     (coerce pi 'single-float)))
+	   ((and (>= number 1)
+		 (= (coerce number 'single-float) number))
+	    ;; If number >= 1 and exactly representable as a float,
+	    ;; use %acoshf to get correctly rounded result with core-math.
+	    (%acoshf (coerce number 'single-float)))
+	   ((>= number 1)
+	    ;; Handles the case 1 <= number <= most-positive-single-float
+	    ;;
+	    ;; acosh(z) = log(z+sqrt(z^2-1))
+	    ;;
+	    ;; Let z = 1 + x.  Then
+	    ;;
+	    ;; acosh(z) = log(1+x+sqrt((1+x)^2-1))
+	    ;;          = log(1+x+sqrt(x*(x+2)))
+	    ;;          = log1p(x+sqrt(x*(x+2)))
+	    (let ((x (coerce (- number 1) 'double-float)))
+	      (coerce (%log1p (+ x (sqrt (* x (+ x 2)))))
+		      'single-float)))
+	   ((>= number -1)
+	    ;; For -1 <= z < 1, (z+1)/2 >= 0 and (z-1)/2 < 0.  Let a =
+	    ;; sqrt((1+z)/2) and b = sqrt((-z)/2).  Both are real and
+	    ;; a >= 0 and b > 0.  Also a^2 + b^2 = 1.  Then
+	    ;;
+	    ;; acosh(z) = 2*log(a+i*b).
+	    ;;          = 2*(log(sqrt(a^2+b^2)) + arg(a+i*b))
+	    ;;          = 2*i*arg(a+i*b)
+	    ;;          = 2*i*atan2(b,a)
+	    (let ((a (sqrt (coerce (/ (+ 1 number) 2) 'double-float)))
+		  (b (sqrt (coerce (/ (- 1 number) 2) 'double-float))))
+	      (complex 0f0
+		       (coerce (* 2 (%atan2 b a)) 'single-float))))
+	   (t
+	    ;; Handle most-negative-single-float <= number < -1
+	    (let ((x (coerce (- (abs number) 1) 'double-float)))
+	      (complex (coerce (%log1p (+ x (sqrt (* x (+ x 2)))))
+			       'single-float)
+		       (coerce pi 'single-float))))))
     ((single-float)
      (if (< number (coerce 1 '(dispatch-type number)))
 	 (complex-acosh number)

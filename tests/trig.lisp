@@ -794,3 +794,51 @@
       (get-signs (atanh-def #c(2d0 +1d-20)))
     (assert-true (check-signs #'atanh #c(2d0 0d0) tr ti))
     (assert-true (check-signs #'atanh #c(2w0 0w0) tr ti))))
+
+
+(define-test asinh.large-rational
+    (:tag :issues :asinh)
+  (let ((x (expt 2 2000)))
+    (assert-eql 1386.9875 (asinh x))
+    (assert-eql -1386.9875 (asinh (- x))))
+  (let ((x (/ (expt 2 2001) 3)))
+    (assert-eql 1386.582 (asinh x))
+    (assert-eql -1386.582 (asinh (- x))))
+  ;; Each side of the boundary
+  (let ((x (rational most-positive-single-float)))
+    (assert-eql 89.415985 (asinh x))
+    (assert-eql 89.415985 (asinh (1+ x)))))
+
+
+(define-test acosh.rational
+  "Test acosh for rational arguments in each input range"
+  (:tag :acosh)
+  (let ((eps (expt 2 -30))
+	(big (rational most-positive-single-float)))
+    ;; x > most-positive-single-float
+    (assert-eql 1386.9875 (acosh (expt 2 2000)))
+    ;; 1 <= x <= most-positive-single-float, exactly representable
+    (assert-eql 0.0 (acosh 1))
+    (assert-eql 1.316958 (acosh 2))
+    (assert-eql 89.415985 (acosh big))
+    ;; 1 <= x <= most-positive-single-float, not representable
+    (assert-eql 4.3158372e-5 (acosh (+ 1 eps)))
+    (assert-eql 0.79536545 (acosh 4/3))
+    (assert-eql 1.8738202 (acosh 10/3))
+    (assert-eql 49.21345 (acosh (1+ (expt 2 70))))
+    ;; -1 <= x < 1
+    (assert-eql #c(0.0 4.3158372e-5) (acosh (- 1 eps)))
+    (assert-eql #c(0.0 1.0471976) (acosh 1/2))
+    (assert-eql #c(0.0 1.5707964) (acosh 0))
+    (assert-eql #c(0.0 1.9106332) (acosh -1/3))
+    (assert-eql #c(0.0 3.1415496) (acosh (+ -1 eps)))
+    (assert-eql #c(0.0 3.1415927) (acosh -1))
+    ;; most-negative-single-float <= x < -1
+    (assert-eql #c(4.3158372e-5 3.1415927) (acosh (- -1 eps)))
+    (assert-eql #c(0.79536545 3.1415927) (acosh -4/3))
+    (assert-eql #c(1.316958 3.1415927) (acosh -2))
+    (assert-eql #c(1.8738202 3.1415927) (acosh -10/3))
+    (assert-eql #c(49.21345 3.1415927) (acosh (- (1+ (expt 2 70)))))
+    (assert-eql #c(89.415985 3.1415927) (acosh (- big)))
+    ;; x < most-negative-single-float
+    (assert-eql #c(1386.9875 3.1415927) (acosh (- (expt 2 2000))))))
