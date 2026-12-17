@@ -127,7 +127,7 @@
     (cond ((> abs-x most-positive-single-float)
 	   (* (signum x) (log (* 2 abs-x))))
 	  (t
-	   (%asinhf (coerce x 'single-float))))))
+	   (coerce (%asinh (coerce x 'double-float)) 'single-float)))))
 
 
 
@@ -1239,9 +1239,8 @@
      ;;   -1 <= number < 1
      ;;   most-negative-single-float <= number < -1
      ;;
-     ;; When number >=1 and is exactly respresentable by a
-     ;; single-float, use %acoshf to get correctly rounded results
-     ;; with core-math.
+     ;; The computations are done in double-float and the result is
+     ;; rounded to single-float.
      (cond ((< most-positive-single-float number)
 	    ;; acosh(z) = log(z+sqrt(z^2-1))
 	    ;;          = log(2*z)
@@ -1250,11 +1249,6 @@
 	   ((< number most-negative-single-float)
 	    (complex (log (* -2 number))
 		     (coerce pi 'single-float)))
-	   ((and (>= number 1)
-		 (= (coerce number 'single-float) number))
-	    ;; If number >= 1 and exactly representable as a float,
-	    ;; use %acoshf to get correctly rounded result with core-math.
-	    (%acoshf (coerce number 'single-float)))
 	   ((>= number 1)
 	    ;; Handles the case 1 <= number <= most-positive-single-float
 	    ;;
@@ -1270,11 +1264,11 @@
 		      'single-float)))
 	   ((>= number -1)
 	    ;; For -1 <= z < 1, (z+1)/2 >= 0 and (z-1)/2 < 0.  Let a =
-	    ;; sqrt((1+z)/2) and b = sqrt((-z)/2).  Both are real and
+	    ;; sqrt((1+z)/2) and b = sqrt((1-z)/2).  Both are real and
 	    ;; a >= 0 and b > 0.  Also a^2 + b^2 = 1.  Then
 	    ;;
 	    ;; acosh(z) = 2*log(a+i*b).
-	    ;;          = 2*(log(sqrt(a^2+b^2)) + arg(a+i*b))
+	    ;;          = 2*(log(sqrt(a^2+b^2)) + i*arg(a+i*b))
 	    ;;          = 2*i*arg(a+i*b)
 	    ;;          = 2*i*atan2(b,a)
 	    (let ((a (sqrt (coerce (/ (+ 1 number) 2) 'double-float)))

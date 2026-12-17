@@ -817,14 +817,12 @@
 	(big (rational most-positive-single-float)))
     ;; x > most-positive-single-float
     (assert-eql 1386.9875 (acosh (expt 2 2000)))
-    ;; 1 <= x <= most-positive-single-float, exactly representable
+    ;; 1 <= x <= most-positive-single-float
     (assert-eql 0.0 (acosh 1))
     ;; acosh(2) = log(2+sqrt(3))
     (assert-eql 1.316958 (acosh 2))
     (assert-eql 89.415985 (acosh big))
-    ;; 1 <= x <= most-positive-single-float, not representable
-    ;;
-    ;; acosh(1+2^-30) shows how rational args produces a more accurate
+    ;; acosh(1+2^-30) shows how rational args produce a more accurate
     ;; result because float(1+2^-30) = 1f0 and acosh(1f0) = 0f0.
     (assert-eql 4.3158372e-5 (acosh (+ 1 eps)))
     ;; acosh(4/3) = log(4/3+sqrt(7)/3)
