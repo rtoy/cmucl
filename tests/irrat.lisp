@@ -272,3 +272,32 @@
   (assert-eql -0.37106498060016496d0
 	      (kernel:%log (kernel:make-double-float (+ 1071644672 398457) 0))))
 
+(define-test log10.rationals
+    (:tag issues)
+  ;; Ratios near 1.
+  (let ((x (+ 1 (expt 2 -60))))
+    (assert-eql 3.7669043e-19 (log x 10))
+    (let ((y (log x 10d0)))
+      (assert-true (<= (relerr y 3.7669041662237777d-19)
+		       (scale-float 1d0 (- 1 (float-digits 1d0))))
+		   y))
+    #+double-double
+    (let ((y (log x 10w0)))
+      (assert-true (<= (relerr y 3.766904166223777774616940637991484588851w-19)
+		       (scale-float 1d0 (- 2 (float-digits 1w0))))
+		   y)))
+  (assert-eql 1.3166284e-13 (log (+ 1 (/ (expt 2 -40) 3)) 10))
+  ;; Numbers outside the double-float range.
+  (assert-eql -400.0 (log (/ (expt 10 400)) 10))
+  (assert-eql -400d0 (log (/ (expt 10 400)) 10d0))
+  (assert-eql 400.0 (log (expt 10 400) 10))
+  (assert-eql 400d0 (log (expt 10 400) 10d0))
+  (assert-eql -400.47712125471963d0 (log (/ (* 3 (expt 10 400))) 10d0))
+  #+double-double
+  (assert-eql 400w0 (log (expt 10 400) 10w0))
+  ;; Double-double results.
+  #+double-double
+  (let ((y (log 1/3 10w0)))
+    (assert-true (<= (abs (relerr y -0.4771212547196624372950279032551153092001w0))
+		     (scale-float 1d0 (- 2 (float-digits 1w0))))
+		 y)))

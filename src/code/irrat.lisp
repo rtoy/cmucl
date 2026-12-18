@@ -696,18 +696,53 @@
 	   (log2-bignum x)
 	 (+ n frac))))))
 
-;; Handle the case where number could be so large that it doesn't fit
-;; in a double-float.
+;; Log base 10 of a positive rational number.  The result has the
+;; same type as FLOAT-TYPE, but is computed in double-double-float if
+;; FLOAT-TYPE is a double-double-float and in double-float otherwise.
 (defun log10 (number &optional (float-type 1d0))
-  (let ((d (ignore-errors (float number 1d0))))
-    (cond (d
-	   ;; Number fits in a double, so it's easy
-	   (float (%log10 d) float-type))
-	  (t
-	   ;; Number doesn't fit in a double. Do it the hard way using
-	   ;; log2.  This should be done more accurately.
-	   (float (/ (log2 number)
-		     (log2 10)) float-type)))))
+  (let ((e (- (integer-length (numerator number))
+	      (integer-length (denominator number)))))
+    (flet ((log10-float (x)
+	     ;; log10(x) for a positive rational X in the range of
+	     ;; normalized double-floats.
+	     (typecase float-type
+	       #+double-double
+	       (double-double-float
+		(dd-%log10 (float x 1w0)))
+	       (t
+		(%log10 (float x 1d0)))))
+	   (log10-1p (x)
+	     ;; log10(1+x) for a rational X near 0.
+	     (typecase float-type
+	       #+double-double
+	       (double-double-float
+		(/ (dd-%log1p (float x 1w0))
+		   (dd-%log 10w0)))
+	       (t
+		(/ (%log1p (float x 1d0))
+		   (%log 10d0))))))
+      (float
+       (cond ((and (typep number 'ratio)
+		   (<= (abs e) 1))
+	      ;; NUMBER is between 1/4 and 4.  Since NUMBER is
+	      ;; rational, NUMBER - 1 is exact and converting it to a
+	      ;; float is accurate.
+	      (log10-1p (- number 1)))
+	     ((<= -1021 e 1023)
+	      ;; NUMBER is between 2^(e-1) and 2^(e+1), so it converts
+	      ;; to a normalized double-float.
+	      (log10-float number))
+	     (t
+	      ;; Write NUMBER as 10^k*y, where 10^k <= 2^e < 10^(k+1),
+	      ;; so 1/2 < y < 20.  Then log10(NUMBER) = k + log10(y).
+	      ;; Since k is an integer, this is exact for powers of
+	      ;; 10.
+	      (let* ((k (floor (* e (%log10 2d0))))
+		     (y (if (minusp k)
+			    (* number (expt 10 (- k)))
+			    (/ number (expt 10 k)))))
+		(+ k (log10-float y)))))
+       float-type))))
   
 (defun log (number &optional (base nil base-p))
   "Return the logarithm of NUMBER in the base BASE, which defaults to e."
