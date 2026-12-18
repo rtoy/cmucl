@@ -272,3 +272,17 @@
   (assert-eql -0.37106498060016496d0
 	      (kernel:%log (kernel:make-double-float (+ 1071644672 398457) 0))))
 
+(define-test log.ratio-near-1
+    (:tag issues)
+  ;; Ratios near 1 whose numerator and denominator have different
+  ;; lengths.
+  (let ((x (/ (1- (expt 2 40)) (expt 2 40))))
+    (assert-eql -9.094947e-13 (log x))
+    (assert-eql -1.312123495963187d-12 (log x 2d0))
+    (assert-eql -8.2785775e-13 (log x 3)))
+  (let ((x (/ (1- (expt 2 60)) (expt 2 60))))
+    (assert-eql -8.6736174e-19 (log x))
+    (assert-eql -1.2513384780527022d-18 (log x 2d0))
+    (assert-eql -7.8950667e-19 (log x 3)))
+  (assert-eql 1.7347235e-18
+	      (log (/ (1+ (expt 2 60)) (1- (expt 2 60))))))

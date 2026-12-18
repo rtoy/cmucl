@@ -668,18 +668,19 @@
        (let ((top (numerator x))
 	     (bot (denominator x)))
 	 ;; If the number of bits in the numerator and
-	 ;; denominator are different, just use the fact
+	 ;; denominator differ by more than one, just use the fact
 	 ;; log(x/y) = log(x) - log(y).  But to preserve
 	 ;; accuracy, we actually do
 	 ;; (log2(x)-log2(y))/log2(e)).
 	 ;;
-	 ;; However, if the numerator and denominator have the
-	 ;; same number of bits, implying the quotient is near
-	 ;; one, we use log1p(x) = log(1+x). Since the number is
+	 ;; However, if the numerator and denominator differ by
+	 ;; at most one bit, implying the quotient is between 1/4
+	 ;; and 4, we use log1p(x) = log(1+x). Since the number is
 	 ;; rational, we don't lose precision subtracting 1 from
 	 ;; it, and converting it to double-float is accurate.
-	 (if (= (integer-length top)
-		(integer-length bot))
+	 (if (<= (abs (- (integer-length top)
+			 (integer-length bot)))
+		 1)
 	     (let ((log-abs (/ (log1p (float (- (abs x) 1) float-type))
 			       (log-of-2 float-type))))
 	       (if (minusp x)
@@ -878,18 +879,19 @@
 	     (let ((top (numerator number))
 		   (bot (denominator number)))
 	       ;; If the number of bits in the numerator and
-	       ;; denominator are different, just use the fact
+	       ;; denominator differ by more than one, just use the fact
 	       ;; log(x/y) = log(x) - log(y).  But to preserve
 	       ;; accuracy, we actually do
 	       ;; (log2(x)-log2(y))/log2(e)).
 	       ;;
-	       ;; However, if the numerator and denominator have the
-	       ;; same number of bits, implying the quotient is near
-	       ;; one, we use log1p(x) = log(1+x). Since the number is
+	       ;; However, if the numerator and denominator differ by
+	       ;; at most one bit, implying the quotient is between 1/4
+	       ;; and 4, we use log1p(x) = log(1+x). Since the number is
 	       ;; rational, we don't lose precision subtracting 1 from
 	       ;; it, and converting it to double-float is accurate.
-	       (if (= (integer-length top)
-		      (integer-length bot))
+	       (if (<= (abs (- (integer-length top)
+			       (integer-length bot)))
+		       1)
 		   (coerce (%log1p (coerce (- number 1) 'double-float))
 			   'single-float)
 		   (coerce (/ (- (log2 top) (log2 bot))
