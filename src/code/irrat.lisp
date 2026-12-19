@@ -723,8 +723,9 @@
 		   (%log 10d0))))))
       (float
        (cond ((and (typep number 'ratio)
-		   (<= (abs e) 1))
-	      ;; NUMBER is between 1/4 and 4.  Since NUMBER is
+		   (<= (abs e) 1)
+		   (< (abs (float (- number 1) 1d0)) 0.5d0))
+	      ;; NUMBER is between 1/2 and 3/2.  Since NUMBER is
 	      ;; rational, NUMBER - 1 is exact and converting it to a
 	      ;; float is accurate.
 	      (log10-1p (- number 1)))

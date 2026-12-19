@@ -301,3 +301,11 @@
     (assert-true (<= (abs (relerr y -0.4771212547196624372950279032551153092001w0))
 		     (scale-float 1d0 (- 2 (float-digits 1w0))))
 		 y)))
+
+(define-test log10.ratio-not-near-1
+    (:tag issues)
+  ;; Ratios between 1/4 and 4 whose numerator and denominator differ
+  ;; by one bit, but are not near 1.  %log10 is more accurate here
+  ;; than log1p(x-1)/log(10).
+  (assert-eql -0.43709573211829256d0 (log 34116/93337 10d0))
+  (assert-eql 0.47506865783743285d0 (log 7599/2545 10d0)))
