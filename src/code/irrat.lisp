@@ -1483,6 +1483,22 @@ Z may be any number, but the result is always a complex."
   #+double-double
   (when (typep z '(or double-double-float (complex double-double-float)))
     (return-from complex-log (dd-complex-log-scaled z 0)))
+  (when (typep z '(complex rational))
+    ;; log |z| = log(x^2+y^2)/2, where x^2+y^2 is computed exactly so
+    ;; that it doesn't overflow or lose accuracy near 1.  Use log2
+    ;; instead of log here because log2 returns a double-float and log
+    ;; returns a single-float.  If the real part were a subnormal
+    ;; single-float, we'd lose accuracy dividing by 2.  A subnormal
+    ;; single-float is not a subnormal double, so rounding doesn't
+    ;; happen.
+    (let ((x (realpart z))
+	  (y (imagpart z)))
+      (return-from complex-log
+	(complex (coerce (/ (* (log2 (+ (* x x) (* y y)))
+			       +log-2d0+)
+			    2)
+			 'single-float)
+		 (atan y x)))))
   (complex-log-scaled z 0))
 	       
 ;; Let us note the following "strange" behavior.  atanh 1.0d0 is

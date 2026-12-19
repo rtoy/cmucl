@@ -272,3 +272,11 @@
   (assert-eql -0.37106498060016496d0
 	      (kernel:%log (kernel:make-double-float (+ 1071644672 398457) 0))))
 
+(define-test log.complex-rational
+    (:tag issues)
+  (assert-eql #c(921.03406 0.0)
+	      (log (complex (expt 10 400) 1)))
+  (assert-eql #c(-920.68744 0.7853982)
+	      (log (complex (/ (expt 10 400)) (/ (expt 10 400)))))
+  (assert-eql #c(8.6736174e-19 8.271806e-25)
+	      (log (complex (+ 1 (expt 2 -60)) (expt 2 -80)))))
