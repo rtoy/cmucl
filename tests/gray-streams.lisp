@@ -7,6 +7,41 @@
 
 (in-package #:gray-streams-tests)
 
+;; Like a terminal, where each EOF is seen once and input may follow.
+(defclass transient-eof-stream (ext:fundamental-character-input-stream)
+  ((input :initarg :input :initform (list :eof :eof #\x)
+	  :accessor transient-eof-input)))
+
+(defmethod ext:stream-read-char ((stream transient-eof-stream))
+  (or (pop (transient-eof-input stream)) :eof))
+
+(defmethod ext:stream-unread-char ((stream transient-eof-stream) char)
+  (push char (transient-eof-input stream))
+  nil)
+
+(defmethod ext:stream-listen ((stream transient-eof-stream))
+  (characterp (first (transient-eof-input stream))))
+
+(define-test read-stops-at-transient-eof
+  (dolist (recursive-p '(nil t))
+    (let ((stream (make-instance 'transient-eof-stream)))
+      (assert-eql :first-eof (read stream nil :first-eof recursive-p))
+      (assert-eql :second-eof (read-char stream nil :second-eof))
+      (assert-eql #\x (read-char stream)))))
+
+(define-test read-stops-at-transient-eof-after-token
+  (let ((stream (make-instance 'transient-eof-stream
+			       :input (list #\f #\o #\o :eof :eof #\x))))
+    (assert-equal "FOO" (symbol-name (read stream)))
+    (assert-eql :second-eof (read-char stream nil :second-eof))
+    (assert-eql #\x (read-char stream))))
+
+(define-test read-handles-whitespace-after-form-equal-to-eof-value
+  (dolist (recursive-p '(nil t))
+    (with-input-from-string (stream "() x")
+      (assert-eql nil (read stream nil nil recursive-p))
+      (assert-eql (if recursive-p #\Space #\x) (read-char stream)))))
+
 (defparameter *test-path*
   (merge-pathnames (make-pathname :name :unspecific :type :unspecific
                                   :version :unspecific)

@@ -25,7 +25,10 @@ SOFTWARE.
 */
 
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
+#include <fenv.h> // for feraiseexcept, FE_INVALID
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -45,6 +48,11 @@ static __attribute__((noinline)) float as_special(float x){
 #ifdef CORE_MATH_SUPPORT_ERRNO
   errno = EDOM;
 #endif
+  /* We could return 0.0f/0.0f here, which will return NaN and raise the
+     invalid exception, without any dependency on __builtin_nanf() nor
+     on fenv.h, but we prefer to do the following, so that the code can
+     be compiled with -ffinite-math-only (for which 0/0 would give 1). */
+  feraiseexcept(FE_INVALID);
   return __builtin_nanf("<1");
 }
 
@@ -152,9 +160,9 @@ float cr_acoshf(float x) {
       c0 += z2*(c2 + z2*c4);
       const double ln2l = 0x1.7f7d1cf79abcap-20, ln2h = 0x1.62e4p-1;
       double Lh = ln2h * e, Ll = ln2l * e;
-      r.f =  __builtin_fma(z, c0, Ll+lix[j]) + Lh;
+      r.f = (z * c0 + (Ll + lix[j])) + Lh;
       if(__builtin_expect((r.u&0xfffffffll) == 0, 0)){
-	double h =  __builtin_fma(z, c0, Ll+lix[j]) + (Lh-r.f);
+        double h = (z * c0 + (Ll + lix[j])) + (Lh - r.f);
 	r.f = r.f + 64.0*h;
       }
     }

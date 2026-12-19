@@ -1,20 +1,21 @@
 variables:
-  #year: "2025"
-  #month: "09"
-  #download_url: "https://common-lisp.net/project/cmucl/downloads/snapshots/$year/$month"
-  #version: "$year-$month-x86"
   release: "21f"
-  download_url: "https://common-lisp.net/project/cmucl/downloads/release/$release"
-  version: "$release-x86"
+  snapshot: "2026-12"
+  # Which binaries to build with: "release" or "snapshot".
+  build_from: "snapshot"
+  download_base: "https://common-lisp.net/project/cmucl/downloads/"
   tar_ext: "xz"
   # bootstrap is for normal builds
-  bootstrap: "-B boot-21f"
+  bootstrap: ""
   # crossboot is for cross-compiles where the cross-compile script
   # isn't enough and we need an extra file.
-  crossboot: "-B src/bootfiles/21f/boot-21f"
+  crossboot: ""
 
 workflow:
   rules:
+    # Only run CI in the upstream project, not in forks
+    - if: $CI_PROJECT_PATH != "cmucl/cmucl"
+      when: never
     # Always run on schedules (for analyze and markdown-link-check stages)
     - if: $CI_PIPELINE_SOURCE == "schedule"
     # Run on merge requests
@@ -43,6 +44,24 @@ workflow:
     # Make sure gitlab-runner is available because it's needed by the
     # VM to upload artifacts.
     - type -all gitlab-runner
+    # Figure out which binary to download depending on a release or
+    # snapshot build.
+    - |
+      case "$build_from" in
+        release)
+          download_url="${download_base}release/$release"
+          version="$release-x86"
+          ;;
+        snapshot)
+          # Extract ${snapshot} into the year and month parts.
+          download_url="${download_base}snapshots/${snapshot%-*}/${snapshot#*-}"
+          version="$snapshot-x86"
+          ;;
+        *)
+          echo "Unknown build_from: $build_from"
+          exit 1
+          ;;
+      esac
     # Download binaries.  (Do we really need the extras tarball?)
     - $CURL -o cmucl-$version-$osname.tar.$tar_ext $download_url/cmucl-$version-$osname.tar.$tar_ext
     - $CURL -o cmucl-$version-$osname.extra.tar.$tar_ext $download_url/cmucl-$version-$osname.extra.tar.$tar_ext
@@ -117,7 +136,7 @@ workflow:
 # Default configuration to test creation of lisp executable and
 # testing the exectuable works.
 .exec-test:
-  stage: test
+  stage: exec-test
   script:
     # Create an executable and test it by printing the version.
     - dist/bin/lisp -eval '(save-lisp "saved-lisp-executable" :executable t)'
@@ -205,6 +224,9 @@ stages:
   - build
   - test
   - ansi-test
+  - cross-build
+  - cross-test
+  - exec-test
   - benchmark
   - analyze
   - markdown-link-check
@@ -226,8 +248,17 @@ linux:build:
     CONFIG: "x86_linux"
 
 linux:cross-build:
-  extends: .linux-needs-install
-  stage: build
+  extends: .linux
+  stage: cross-build
+  needs:
+    - job: linux:install
+      artifacts: true
+    - job: linux:test
+      artifacts: false
+    - job: linux:ansi-test
+      artifacts: false
+  # Run after the tests, whether they pass or fail.
+  when: always
   artifacts:
     paths:
       - xdist/
@@ -254,7 +285,7 @@ linux:exec-test:
 
 linux:cross-test:
   extends: .linux
-  stage: test
+  stage: cross-test
   artifacts:
     paths:
       - ansi-test/test.out
@@ -276,6 +307,8 @@ linux:benchmark:
     - job: linux:install
       artifacts: true
     - job: linux:build
+    - job: linux:ansi-test
+      artifacts: false
 
 #### OSX (Mac) jobs ####
 osx:install:
@@ -305,6 +338,8 @@ osx:benchmark:
     - job: osx:install
       artifacts: true
     - job: osx:build
+    - job: osx:ansi-test
+      artifacts: false
 
 # Optional job that runs the static analyzer.  It needs the files from
 # the linux-4 directory built in the linux:build job.

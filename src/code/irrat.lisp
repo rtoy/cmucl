@@ -223,16 +223,10 @@
     (%sqrt x))
   )
 
-;; Slightly simplified interface to __ieee754_rem_pio2, but instead of
-;; needing to pass an array in, the output array is broken up into two
-;; output values instead.  This is easier for the user, and we don't
-;; have to wrap calls with without-gcing.
-(declaim (inline %ieee754-rem-pi/2))
-(export '%ieee754-rem-pi/2)
-(alien:def-alien-routine ("ieee754_rem_pio2" %ieee754-rem-pi/2) c-call:int
-  (x double-float)
-  (y0 double-float :out)
-  (y1 double-float :out))
+(defun core-math-p ()
+  "Returns non-NIL if the special functions are implemented using
+  core-math instead of openlibm."
+  (not (zerop (alien:extern-alien "lisp_core_math" c-call:int))))
 
 (declaim (inline %%sincos %%sincosf))
 (alien:def-alien-routine ("lisp_sincos" %%sincos)

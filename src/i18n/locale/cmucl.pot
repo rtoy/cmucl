@@ -5021,6 +5021,12 @@ msgid "Base 2 logarithm of e"
 msgstr ""
 
 #: src/code/irrat.lisp
+msgid ""
+"Returns non-NIL if the special functions are implemented using\n"
+"  core-math instead of openlibm."
+msgstr ""
+
+#: src/code/irrat.lisp
 msgid "Return e raised to the power NUMBER."
 msgstr ""
 
@@ -5307,10 +5313,6 @@ msgstr ""
 
 #: src/code/irrat-dd.lisp
 msgid "exp(x) - 1"
-msgstr ""
-
-#: src/code/irrat-dd.lisp
-msgid "396 (hex) digits of 2/pi"
 msgstr ""
 
 #: src/code/irrat-dd.lisp
@@ -8963,8 +8965,8 @@ msgstr ""
 #: src/code/reader.lisp
 msgid ""
 "For semi-external use: returns 3 values: the string for the token,\n"
-"   a flag for whether there was an escape char, and the position of any\n"
-"   package delimiter."
+"  a flag for whether there was an escape char, and the position of any\n"
+"  package delimiter."
 msgstr ""
 
 #: src/code/reader.lisp
@@ -9913,6 +9915,10 @@ msgstr ""
 
 #: src/code/fd-stream-comp.lisp
 msgid "Cannot convert lone trailing surrogate #x~X to character"
+msgstr ""
+
+#: src/code/fd-stream-comp.lisp
+msgid "Cannot convert invalide surrogate #~x~X to character"
 msgstr ""
 
 #: src/code/pathname.lisp

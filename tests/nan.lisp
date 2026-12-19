@@ -269,3 +269,60 @@
     (let ((f (compile nil '(lambda (x)
 			     (typep x '(double-float 0d0))))))
       (assert-false (funcall f *double-float-nan*)))))
+
+;; Define functions that branch on the result of a comparison of
+;; single and double-float numbers.  For each "op" of <, >, =, <=, >=,
+;; "[ds]if-[op]" returns :YES if (op x y) is true and :NO otherwise.
+;; "[ds]ifnot-[op]" computes the same result but tests the negation of
+;; (op x y).  Both must return :NO when either argument is a NaN.
+;; Testing both forms forces the comparison to be used in both branch
+;; directions, so coverage does not depend on how the compiler
+;; happens to lay out the blocks.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (macrolet
+      ((frob (ntype op)
+	 (let* ((prefix (if (eq ntype 'single-float) "S" "D"))
+		(if-name (ext:symbolicate prefix "IF-" op))
+		(ifnot-name (ext:symbolicate prefix "IFNOT-" op)))
+	   `(progn
+	      (defun ,if-name (x y)
+		(declare (,ntype x y))
+		(if (,op x y) :yes :no))
+	      (defun ,ifnot-name (x y)
+		(declare (,ntype x y))
+		(if (not (,op x y)) :no :yes))))))
+    (frob single-float <)
+    (frob single-float >)
+    (frob single-float =)
+    (frob single-float <=)
+    (frob single-float >=)
+    (frob double-float <)
+    (frob double-float >)
+    (frob double-float =)
+    (frob double-float <=)
+    (frob double-float >=)))
+
+;; Define two tests, tagged :nan, for the branching functions of the
+;; comparison OP: NAME-single.OP for single-floats and NAME-double.OP
+;; for double-floats.  Each combination of 1 and a NaN must return
+;; :NO.
+(defmacro define-nan-branch-test (name op)
+  (flet ((test (format prefix one nan)
+	   (let ((fns (list (ext:symbolicate prefix "IF-" op)
+			    (ext:symbolicate prefix "IFNOT-" op))))
+	     `(define-test ,(ext:symbolicate name "-" format "." op)
+		  (:tag :nan)
+		(ext:with-float-traps-masked (:invalid)
+		  ,@(loop for fn in fns
+			  collect `(assert-eq :no (,fn ,nan ,one))
+			  collect `(assert-eq :no (,fn ,one ,nan))
+			  collect `(assert-eq :no (,fn ,nan ,nan))))))))
+    `(progn
+       ,(test "SINGLE" "S" 1f0 '*single-float-nan*)
+       ,(test "DOUBLE" "D" 1d0 '*double-float-nan*))))
+
+(define-nan-branch-test nan-branch <)
+(define-nan-branch-test nan-branch >)
+(define-nan-branch-test nan-branch =)
+(define-nan-branch-test nan-branch <=)
+(define-nan-branch-test nan-branch >=)

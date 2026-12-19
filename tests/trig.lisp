@@ -106,7 +106,9 @@
   (assert-eql -7.07106781186547177799579165130055836531929091466d-1
 	      (cos (* 13/4 pi)))
   ;; Test for argument reduction
-  (assert-eql -0.9258790228548379d0
+  (assert-eql (if (kernel::core-math-p)
+		  -0.9258790228548379d0
+		  -0.9258790228548378d0)
 	      (cos (scale-float 1d0 120))))
 
 (define-test cos.exceptions
