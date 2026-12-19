@@ -286,3 +286,10 @@
     (assert-eql -7.8950667e-19 (log x 3)))
   (assert-eql 1.7347235e-18
 	      (log (/ (1+ (expt 2 60)) (1- (expt 2 60))))))
+
+(define-test log2.ratio
+    (:tag issues)
+  ;; Ratios not near 1 whose numerator and denominator have fewer
+  ;; bits than a double-float.
+  (assert-eql 1.9304805010992503d0 (log 758602/199013 2d0))
+  (assert-eql 1.4548075583070599d0 (log 324347/118323 2d0)))

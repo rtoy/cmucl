@@ -628,6 +628,16 @@
 	       #+double-double
 	       ((double-double-float)
 		(dd-%log1p x))))
+	   (log2-float (x)
+	     ;; log2(x) for a positive rational X in the range of
+	     ;; normalized double-floats, with the precision specified
+	     ;; by the type of FLOAT-TYPE
+	     (number-dispatch ((float-type real))
+	       ((double-float)
+		(%log2 (float x 1d0)))
+	       #+double-double
+	       ((double-double-float)
+		(dd-%log2 (float x 1w0)))))
 	   (log2-bignum (bignum)
 	     ;; Write x = 2^n*f where 1/2 < f <= 1.  Then log2(x) = n
 	     ;; + log2(f).
@@ -678,20 +688,29 @@
 	 ;; and 4, we use log1p(x) = log(1+x). Since the number is
 	 ;; rational, we don't lose precision subtracting 1 from
 	 ;; it, and converting it to double-float is accurate.
-	 (if (<= (abs (- (integer-length top)
-			 (integer-length bot)))
-		 1)
-	     (let ((log-abs (/ (log1p (float (- (abs x) 1) float-type))
-			       (log-of-2 float-type))))
-	       (if (minusp x)
-		   (complex log-abs (log-2-pi float-type))
-		   log-abs))
-	     (multiple-value-bind (top-n top-frac)
-		 (log2-bignum top)
-	       (multiple-value-bind (bot-n bot-frac)
-		   (log2-bignum bot)
-		 (+ (- top-n bot-n)
-		    (- top-frac bot-frac)))))))
+	 ;;
+	 ;; If the quotient converts to a normalized double-float,
+	 ;; use log2 of the float instead, since log2(x)-log2(y)
+	 ;; loses accuracy when x and y have fewer bits than a
+	 ;; double-float.
+	 (let ((e (- (integer-length top)
+		     (integer-length bot))))
+	   (flet ((add-phase (log-abs)
+		    (if (minusp x)
+			(complex log-abs (log-2-pi float-type))
+			log-abs)))
+	     (cond ((<= (abs e) 1)
+		    (add-phase (/ (log1p (float (- (abs x) 1) float-type))
+				  (log-of-2 float-type))))
+		   ((<= -1021 e 1023)
+		    (add-phase (log2-float (abs x))))
+		   (t
+		    (multiple-value-bind (top-n top-frac)
+			(log2-bignum top)
+		      (multiple-value-bind (bot-n bot-frac)
+			  (log2-bignum bot)
+			(+ (- top-n bot-n)
+			   (- top-frac bot-frac))))))))))
       (integer
        (multiple-value-bind (n frac)
 	   (log2-bignum x)
