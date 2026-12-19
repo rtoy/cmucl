@@ -466,6 +466,44 @@
 				  (complex
 				   (coerce (* pow (%cos y*pi)) rtype)
 				   (coerce (* pow (%sin y*pi)) rtype))))))))))))
+	     (double-float-range-p (x)
+	       ;; True if X is a rational that would not overflow nor
+	       ;; underflow when converted to a double-float.
+	       (or (not (rationalp x))
+		   (zerop x)
+		   (< least-positive-normalized-double-float
+		      (abs x)
+		      most-positive-double-float)))
+	     (rational-expt (x y rtype)
+	       ;; X is a rational that doesn't fit in a double-float.
+	       ;; Write |x| = 2^n*f with 1/2 < f < 2.  Then |x|^y =
+	       ;; 2^(y*n + y*log2(f)).  The exponent is computed as a
+	       ;; rational so that the integer part is exact and the
+	       ;; fractional part is accurate.
+	       (let ((y (coerce y 'double-float)))
+		 (if (or (float-infinity-p y)
+			 (float-nan-p y))
+		     (real-expt (* (signum x)
+				   (if (> (abs x) 1) 2 1/2))
+				y rtype)
+		     (let* ((ax (abs x))
+			    (n (- (integer-length (numerator ax))
+				  (integer-length (denominator ax))))
+			    (f (if (minusp n)
+				   (* ax (ash 1 (- n)))
+				   (/ ax (ash 1 n)))))
+		       (multiple-value-bind (k r)
+			   (round (+ (* (rational y) n)
+				     (rational (* y (log2 f)))))
+			 ;; Compute k + r = y*n * y*log2(f).
+			 ;; 2^(y*n+y*log2(f)) = 2^(k+r) = (2^r)^k.
+			 (let ((pow (coerce (scale-float
+					     (kernel::%pow 2d0 (coerce r 'double-float))
+					     (max -2200 (min 2200 k)))
+					    rtype)))
+			   (if (minusp x)
+			       (* pow (real-expt -1 y rtype))
+			       pow)))))))
 	     (expt-xfrm (b p)
 	       ;; Apply the same transformation as in the deftransform
 	       ;; for expt in compiler/srctran.lisp.  Only call this
@@ -498,12 +536,16 @@
 	     (real-expt base power '(dispatch-type base))))
 	(((foreach fixnum (or bignum ratio) single-float)
 	  (foreach ratio single-float))
-	 (or (expt-xfrm (coerce base 'single-float) power)
-	     (real-expt base power 'single-float)))
+	 (if (double-float-range-p base)
+	     (or (expt-xfrm (coerce base 'single-float) power)
+		 (real-expt base power 'single-float))
+	     (rational-expt base power 'single-float)))
 	(((foreach fixnum (or bignum ratio) single-float double-float)
 	  double-float)
-	 (or (expt-xfrm (coerce base 'double-float) power)
-	     (real-expt base power 'double-float)))
+	 (if (double-float-range-p base)
+	     (or (expt-xfrm (coerce base 'double-float) power)
+		 (real-expt base power 'double-float))
+	     (rational-expt base power 'double-float)))
 	((double-float single-float)
 	 (or (expt-xfrm (coerce base 'double-float) power)
 	     (real-expt base power 'double-float)))

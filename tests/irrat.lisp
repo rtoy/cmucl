@@ -272,3 +272,41 @@
   (assert-eql -0.37106498060016496d0
 	      (kernel:%log (kernel:make-double-float (+ 1071644672 398457) 0))))
 
+
+
+;; Rational bases too large or too small for a double-float.
+(define-test expt-huge-rational-base
+  (let ((big (expt 10 400))
+	(tol (* 4 double-float-epsilon)))
+    ;; (10^400)^0.001 should be very close to 10^0.4.
+    (assert-true (<= (relerr (expt big 0.001d0)
+			     (expt 10d0 0.4d0))
+		     tol))
+    ;; (10^-400)^-0.001 is very close to 10^.4
+    (assert-true (<= (relerr (expt (/ big) -0.001d0)
+			     (expt 10d0 0.4d0))
+		     tol))
+    ;; (10^400)^(1/2) = 10^200.
+    (assert-true (<= (relerr (expt big 0.5d0) 1d200)
+		     tol))
+    (let ((result (expt (- big) 0.001d0))
+	  (expected (* (expt 10d0 0.4d0)
+		       (cis (* 0.001d0 pi)))))
+      ;; (-10^400)^0.001 should be 10^0.4*exp(i*pi*.001)
+      (assert-true (typep result '(complex double-float)))
+      (assert-true (<= (/ (abs (- result expected)) (abs expected))
+		       tol)))
+    (let ((result (expt big 0.05f0)))
+      ;; (10^400)^0.05 = 10^20
+      (assert-true (typep result 'single-float))
+      (assert-true (<= (relerr result
+			       (coerce (expt 10d0 (* 400 (float 0.05f0 1d0)))
+				       'single-float))
+		       single-float-epsilon)))
+    ;; Make sure we still signal overflows and underflow to 0
+    (assert-eql ext:double-float-positive-infinity
+		(expt big ext:double-float-positive-infinity))
+    (assert-eql 0d0
+		(expt (/ big) ext:double-float-positive-infinity))
+    (assert-error 'floating-point-overflow (expt big 1/3))
+    (assert-error 'floating-point-overflow (expt big 1d0))))
