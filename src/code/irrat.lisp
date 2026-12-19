@@ -1107,20 +1107,15 @@
 (defun rational-rem-pi/2 (x)
   "Reduce the rational X modulo pi/2.  Two values are returned: an
   integer K and a double-float R such that X = K*pi/2 + R (mod 2*pi),
-  with |R| approximately bounded by pi/4.  If X is exactly
-  representable as a double-float, %IEEE754-REM-PI/2 is used.
-  Otherwise, |X| is written as a fixed-point number and multiplied by
-  2/pi, computing only the bits that contribute to the result mod 4.
-  Since the trig functions of a rational return a single-float, R
-  needs a relative error less than 2^-40, or, if |R| < 2^-151, just
-  the correct sign."
+  with |R| approximately bounded by pi/4.  If |X| < 3/4, no
+  reduction is needed.  Otherwise, |X| is written as a fixed-point
+  number and multiplied by 2/pi, computing only the bits that
+  contribute to the result mod 4.  Since the trig functions of a
+  rational return a single-float, R needs a relative error less than
+  2^-40, or, if |R| < 2^-151, just the correct sign."
   (declare (rational x))
   (cond ((< (abs x) 3/4)
 	 (values 0 (coerce x 'double-float)))
-	((typep x '(signed-byte 53))
-	 (multiple-value-bind (n y0)
-	     (%ieee754-rem-pi/2 (coerce x 'double-float))
-	   (values n y0)))
 	(t
 	 (let ((a (abs (numerator x)))
 	       (b (denominator x))
@@ -1167,9 +1162,27 @@
 
 (defun rational-sincos (x)
   "Return the sine and cosine of the rational X as double-floats.  The
-  argument reduction is exact, so the results are accurate even when X
-  is large or very close to a multiple of pi/2."
+  results are accurate even when X is large or very close to a
+  multiple of pi/2."
   (declare (rational x))
+  ;; Usually it is enough to convert X to a double-float D and use
+  ;; %SINCOS, which reduces D exactly.  Converting X changes sin and
+  ;; cos by at most |X - D|, which is 0 if D is exactly X and, for a
+  ;; ratio, less than |D|*DOUBLE-FLOAT-EPSILON.  If that could exceed
+  ;; 2^-40 of either result, reduce X exactly instead.
+  (when (and (>= (abs x) 3/4)
+	     (< (- (integer-length (numerator x))
+		   (integer-length (denominator x)))
+		1000))
+    (let* ((d (coerce x 'double-float))
+	   (err (cond ((= x (rational d)) 0d0)
+		      ((integerp x) nil)
+		      (t (* (abs d) double-float-epsilon)))))
+      (when err
+	(multiple-value-bind (s c)
+	    (%sincos d)
+	  (when (> (min (abs s) (abs c)) (scale-float err 40))
+	    (return-from rational-sincos (values s c)))))))
   (multiple-value-bind (k r)
       (rational-rem-pi/2 x)
     (multiple-value-bind (s c)
