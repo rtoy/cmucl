@@ -764,8 +764,7 @@
 	  `(,prim x)))))
 
 (deftransform atan ((x y) (single-float single-float) *)
-  `(coerce (%atan2 (coerce x 'double-float) (coerce y 'double-float))
-    'single-float))
+  `(%atan2f x y))
 (deftransform atan ((x y) (double-float double-float) * :when :both)
   `(%atan2 x y))
 
@@ -835,9 +834,7 @@
   '(%atan2 (imagpart x) (realpart x)))
 
 (deftransform phase ((x) ((complex single-float)) single-float)
-  '(coerce (%atan2 (coerce (imagpart x) 'double-float)
-		   (coerce (realpart x) 'double-float))
-	  'single-float))
+  '(%atan2f (imagpart x) (realpart x)))
 
 (deftransform phase ((x) ((float)) float :when :both)
   '(if (minusp (float-sign x))

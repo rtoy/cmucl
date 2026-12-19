@@ -69,7 +69,9 @@
 (eval-when (compile load eval)
 
 (defun handle-reals (function var)
-  `((((foreach fixnum single-float bignum ratio))
+  `(((rational)
+     (,(symbolicate "RATIONAL-" function) ,var))
+    ((single-float)
      (,(symbolicate function "F") (coerce ,var 'single-float)))
     ((double-float)
      (,function ,var))
@@ -78,6 +80,59 @@
      (,(symbolicate "DD-" function) ,var))))
 
 ); eval-when (compile load eval)
+
+
+;; Functions for rational arguments, used by HANDLE-REALS.  RATIONAL-FOO
+;;; returns the single-float value of FOO for a rational argument.  The
+;;; default is to coerce the argument to a single-float, which overflows
+;;; for large rationals.  Replace the default with a better
+;;; implementation as needed.
+(declaim (inline rational-%exp))
+(defun rational-%exp (x)
+  (%expf (coerce x 'single-float)))
+
+(declaim (inline rational-%sin))
+(defun rational-%sin (x)
+  (%sinf (coerce x 'single-float)))
+
+(declaim (inline rational-%cos))
+(defun rational-%cos (x)
+  (%cosf (coerce x 'single-float)))
+
+(declaim (inline rational-%tan))
+(defun rational-%tan (x)
+  (%tanf (coerce x 'single-float)))
+
+(declaim (inline rational-%atan))
+(defun rational-%atan (x)
+  ;; atan(x) rounds to +/- pi/2 when |x| > 6.3e7, approximately.  Clamp
+  ;; x to [-10^8, 10^8] so that coercing a large rational doesn't
+  ;; overflow.
+  (coerce (%atan (coerce (max -100000000 (min x 100000000)) 'double-float))
+	  'single-float))
+
+(declaim (inline rational-%sinh))
+(defun rational-%sinh (x)
+  (%sinhf (coerce x 'single-float)))
+
+(declaim (inline rational-%cosh))
+(defun rational-%cosh (x)
+  (%coshf (coerce x 'single-float)))
+
+(declaim (inline rational-%tanh))
+(defun rational-%tanh (x)
+  (%tanhf (coerce x 'single-float)))
+
+(declaim (inline rational-%asinh))
+(defun rational-%asinh (x)
+  ;; asinh(x) = log(x+sqrt(x^2+1)).  For large x > 0, this is clearly
+  ;; log(2*x).  Also asinh(x) is an odd function.
+  (let ((abs-x (abs x)))
+    (cond ((> abs-x most-positive-single-float)
+	   (* (signum x) (log (* 2 abs-x))))
+	  (t
+	   (%asinhf (coerce x 'single-float))))))
+
 
 
 ;;;; Stubs for the Unix math library.
@@ -1100,39 +1155,100 @@
      (complex-acos number))))
 
 
+;; Two-arg atan when at least one of Y and X is rational.  The other
+;; may be any real.
+(defun rational-atan2 (y x)
+  (flet ((out-of-range-p (z)
+	   ;; True if Z is a non-zero rational that is too large or too
+	   ;; small to be a normalized double-float.
+	   (typecase z
+	     (fixnum
+	      nil)
+	     (rational
+	      (not (<= least-positive-normalized-double-float
+		       (abs z)
+		       most-positive-double-float)))))
+	 (special-float-p (z)
+	   (and (floatp z)
+		(or (float-nan-p z)
+		    (float-infinity-p z)
+		    (zerop z)))))
+    ;; Y1 and X1 have the same atan2 as Y and X, but don't overflow when
+    ;; coerced to a float.
+    (multiple-value-bind (y1 x1)
+	(cond ((not (or (out-of-range-p y) (out-of-range-p x)))
+	       (values y x))
+	      ((or (special-float-p y) (special-float-p x))
+	       ;; One arg is a float zero, infinity, or NaN, so only the
+	       ;; sign of the rational arg matters.
+	       (values (if (rationalp y) (signum y) y)
+		       (if (rationalp x) (signum x) x)))
+	      (t
+	       ;; atan2(y,x) = atan2(y/m,x/m) for any m > 0.  Let m =
+	       ;; max(|y|,|x|).  Then one arg is +/-1 and the magnitude
+	       ;; of the other is at most 1.  The division is exact
+	       ;; because everything is rational.
+	       (let* ((y (rational y))
+		      (x (rational x))
+		      (m (max (abs y) (abs x)))
+		      (x/m (/ x m)))
+		 ;; If x/m is tiny, the result is +/-pi/2, so use 0 to
+		 ;; prevent overflow when DD-%ATAN2 computes y/x.
+		 (values (/ y m)
+			 (if (< (abs x/m) 1d-100) 0 x/m)))))
+      (cond #+double-double
+	    ((or (typep y 'double-double-float)
+		 (typep x 'double-double-float))
+	     (dd-%atan2 (if (out-of-range-p y1)
+			    ;; Y1 is tiny.  Preserve the sign in case it
+			    ;; underflows to zero.
+			    (kernel:%make-double-double-float
+			     (coerce y1 'double-float) 0d0)
+			    (coerce y1 'double-double-float))
+			(coerce x1 'double-double-float)))
+	    ((or (typep y 'double-float)
+		 (typep x 'double-float))
+	     (%atan2 (coerce y1 'double-float)
+		     (coerce x1 'double-float)))
+	    (t
+	     (coerce (%atan2 (coerce y1 'double-float)
+			     (coerce x1 'double-float))
+		     'single-float))))))
+
+;; Two-arg atan.
+(defun atan2 (y x)
+  "Return the arc tangent of Y/X, using the signs of Y and X to determine
+  the quadrant."
+  ;; Both X and Y must be real numbers.
+  (number-dispatch ((y real) (x real))
+    ((double-float
+      (foreach double-float single-float))
+     (%atan2 y (coerce x 'double-float)))
+    ((single-float double-float)
+     (%atan2 (coerce y 'double-float) x))
+    ((single-float single-float)
+     (%atan2f y x))
+    #+double-double
+    ((double-double-float
+      (foreach double-double-float double-float single-float))
+     (dd-%atan2 y (coerce x 'double-double-float)))
+    #+double-double
+    (((foreach double-float single-float)
+      double-double-float)
+     (dd-%atan2 (coerce y 'double-double-float) x))
+    ((rational
+      (foreach rational single-float double-float
+	       #+double-double double-double-float))
+     (rational-atan2 y x))
+    (((foreach single-float double-float
+	       #+double-double double-double-float)
+      rational)
+     (rational-atan2 y x))))
+
 (defun atan (y &optional (x nil xp))
   "Return the arc tangent of Y if X is omitted or Y/X if X is supplied."
   (if xp
-      (flet ((atan2 (y x)
-	       (declare (type double-float y x)
-			(values double-float))
-	       (if (zerop x)
-		   (if (zerop y)
-		       (if (plusp (float-sign x))
-			   y
-			   (float-sign y pi))
-		       (float-sign y (/ pi 2)))
-		   (%atan2 y x))))
-	;; If X is given, both X and Y must be real numbers.
-	(number-dispatch ((y real) (x real))
-	  ((double-float
-	    (foreach double-float single-float fixnum bignum ratio))
-	   (atan2 y (coerce x 'double-float)))
-	  (((foreach single-float fixnum bignum ratio)
-	    double-float)
-	   (atan2 (coerce y 'double-float) x))
-	  (((foreach single-float fixnum bignum ratio)
-	    (foreach single-float fixnum bignum ratio))
-	   (coerce (atan2 (coerce y 'double-float) (coerce x 'double-float))
-		   'single-float))
-	  #+double-double
-	  ((double-double-float
-	    (foreach double-double-float double-float single-float fixnum bignum ratio))
-	   (dd-%atan2 y (coerce x 'double-double-float)))
-	  #+double-double
-	  (((foreach double-float single-float fixnum bignum ratio)
-	    double-double-float)
-	   (dd-%atan2 (coerce y 'double-double-float) x))))
+      (atan2 y x)
       (number-dispatch ((y number))
 	(handle-reals %atan y)
 	((complex)
@@ -1176,10 +1292,66 @@
   "Return the hyperbolic arc cosine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     ;; acosh is complex if number < 1
-     (if (< number 1)
-	 (complex-acosh number)
-	 (%acoshf (coerce number 'single-float))))
+     ;; Handle acosh of rational specially.  Recall that
+     ;;
+     ;;   acosh(z) = 2*log(sqrt((z+1)/2)+sqrt((z-1)/2))
+     ;;
+     ;; These are the domains that need special handling
+     ;;
+     ;;   most-positive-single-float < number
+     ;;   number < most-negative-single-float
+     ;;   1 <= number <= most-positive-single-float
+     ;;   -1 <= number < 1
+     ;;   most-negative-single-float <= number < -1
+     ;;
+     ;; When number >=1 and is exactly respresentable by a
+     ;; single-float, use %acoshf to get correctly rounded results
+     ;; with core-math.
+     (cond ((< most-positive-single-float number)
+	    ;; acosh(z) = log(z+sqrt(z^2-1))
+	    ;;          = log(2*z)
+	    ;; when z is large
+	    (log (* 2 number)))
+	   ((< number most-negative-single-float)
+	    (complex (log (* -2 number))
+		     (coerce pi 'single-float)))
+	   ((and (>= number 1)
+		 (= (coerce number 'single-float) number))
+	    ;; If number >= 1 and exactly representable as a float,
+	    ;; use %acoshf to get correctly rounded result with core-math.
+	    (%acoshf (coerce number 'single-float)))
+	   ((>= number 1)
+	    ;; Handles the case 1 <= number <= most-positive-single-float
+	    ;;
+	    ;; acosh(z) = log(z+sqrt(z^2-1))
+	    ;;
+	    ;; Let z = 1 + x.  Then
+	    ;;
+	    ;; acosh(z) = log(1+x+sqrt((1+x)^2-1))
+	    ;;          = log(1+x+sqrt(x*(x+2)))
+	    ;;          = log1p(x+sqrt(x*(x+2)))
+	    (let ((x (coerce (- number 1) 'double-float)))
+	      (coerce (%log1p (+ x (sqrt (* x (+ x 2)))))
+		      'single-float)))
+	   ((>= number -1)
+	    ;; For -1 <= z < 1, (z+1)/2 >= 0 and (z-1)/2 < 0.  Let a =
+	    ;; sqrt((1+z)/2) and b = sqrt((-z)/2).  Both are real and
+	    ;; a >= 0 and b > 0.  Also a^2 + b^2 = 1.  Then
+	    ;;
+	    ;; acosh(z) = 2*log(a+i*b).
+	    ;;          = 2*(log(sqrt(a^2+b^2)) + arg(a+i*b))
+	    ;;          = 2*i*arg(a+i*b)
+	    ;;          = 2*i*atan2(b,a)
+	    (let ((a (sqrt (coerce (/ (+ 1 number) 2) 'double-float)))
+		  (b (sqrt (coerce (/ (- 1 number) 2) 'double-float))))
+	      (complex 0f0
+		       (coerce (* 2 (%atan2 b a)) 'single-float))))
+	   (t
+	    ;; Handle most-negative-single-float <= number < -1
+	    (let ((x (coerce (- (abs number) 1) 'double-float)))
+	      (complex (coerce (%log1p (+ x (sqrt (* x (+ x 2)))))
+			       'single-float)
+		       (coerce pi 'single-float))))))
     ((single-float)
      (if (< number (coerce 1 '(dispatch-type number)))
 	 (complex-acosh number)
