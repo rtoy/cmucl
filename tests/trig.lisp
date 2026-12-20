@@ -864,6 +864,32 @@
 	      (cis (/ 2524172377308996935986705070621218418107321710744331485767684
 		      (expt 2 200)))))
 
+(define-test trig.rational-float-consistency
+  "Test that sin, cos, tan, and cis of a rational that is exactly a
+  single-float or double-float give the same result as for that
+  float."
+  (:tag :sin :cos :tan :cis)
+  (dolist (x (append (loop for i from -100 to 100 collect i)
+		     (loop for i from 1 to 40 collect (/ i 8))))
+    (let ((f (float x 1f0)))
+      (assert-eql (sin f) (sin x) x)
+      (assert-eql (cos f) (cos x) x)
+      (assert-eql (tan f) (tan x) x)
+      (assert-eql (cis f) (cis x) x)))
+  (dolist (x (list (1+ (expt 2 40))
+		   9007199254740991
+		   (- 9007199254740991)
+		   (+ (expt 2 -30) (expt 2 -60))))
+    (let ((d (float x 1d0)))
+      (assert-eql (coerce (sin d) 'single-float) (sin x) x)
+      (assert-eql (coerce (cos d) 'single-float) (cos x) x)
+      (assert-eql (coerce (tan d) 'single-float) (tan x) x)
+      (assert-eql (let ((z (cis d)))
+		    (complex (coerce (realpart z) 'single-float)
+			     (coerce (imagpart z) 'single-float)))
+		  (cis x)
+		  x))))
+
 (define-test trig.rational-limit
   "Test that reducing a very large rational signals an error."
   (:tag :sin :cos :tan)

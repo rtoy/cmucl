@@ -1154,29 +1154,40 @@
 				 (values (- k) (- r))
 				 (values k r))))))))))))
 
+(defun rational-single-float (x)
+  "Return the rational X as a single-float if that conversion is exact,
+  otherwise NIL."
+  (declare (rational x))
+  (when (< (- (integer-length (numerator x))
+	      (integer-length (denominator x)))
+	   127)
+    (let ((f (coerce x 'single-float)))
+      (when (= x (rational f))
+	f))))
+
+(defun rational-double-float (x)
+  "Convert the rational X to a double-float D.  Return D and a bound on
+  |X - D|.  Return NIL if X is too large for a double-float, if X is an
+  integer that is not exactly a double-float, or if D is not a
+  normalized double-float."
+  (declare (rational x))
+  (when (< (- (integer-length (numerator x))
+	      (integer-length (denominator x)))
+	   1000)
+    (let ((d (coerce x 'double-float)))
+      (cond ((= x (rational d))
+	     (values d 0d0))
+	    ((or (integerp x)
+		 (< (abs d) least-positive-normalized-double-float))
+	     nil)
+	    (t
+	     (values d (* (abs d) double-float-epsilon)))))))
+
 (defun rational-sincos (x)
   "Return the sine and cosine of the rational X as double-floats.  The
-  results are accurate even when X is large or very close to a
-  multiple of pi/2."
+  argument reduction is exact, so the results are accurate even when X
+  is large or very close to a multiple of pi/2."
   (declare (rational x))
-  ;; Usually it is enough to convert X to a double-float D and use
-  ;; %SINCOS, which reduces D exactly.  Converting X changes sin and
-  ;; cos by at most |X - D|, which is 0 if D is exactly X and, for a
-  ;; ratio, less than |D|*DOUBLE-FLOAT-EPSILON.  If that could exceed
-  ;; 2^-40 of either result, reduce X exactly instead.
-  (when (and (>= (abs x) 3/4)
-	     (< (- (integer-length (numerator x))
-		   (integer-length (denominator x)))
-		1000))
-    (let* ((d (coerce x 'double-float))
-	   (err (cond ((= x (rational d)) 0d0)
-		      ((integerp x) nil)
-		      (t (* (abs d) double-float-epsilon)))))
-      (when err
-	(multiple-value-bind (s c)
-	    (%sincos d)
-	  (when (> (min (abs s) (abs c)) (scale-float err 40))
-	    (return-from rational-sincos (values s c)))))))
   (multiple-value-bind (k r)
       (rational-rem-pi/2 x)
     (multiple-value-bind (s c)
@@ -1191,7 +1202,20 @@
   "Return the sine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     (coerce (nth-value 0 (rational-sincos number)) 'single-float))
+     ;; If NUMBER is exactly a single-float or double-float, the result
+     ;; is the same as for that float.  Otherwise, use NUMBER as a
+     ;; double-float if the error from converting it can't exceed
+     ;; 2^-40 of the result, and reduce NUMBER exactly if it can.
+     (let ((f (rational-single-float number)))
+       (if f
+	   (%sinf f)
+	   (multiple-value-bind (d err)
+	       (rational-double-float number)
+	     (let ((s (and d (%sin d))))
+	       (coerce (if (and s (> (abs s) (scale-float err 40)))
+			   s
+			   (nth-value 0 (rational-sincos number)))
+		       'single-float))))))
     ((single-float)
      (%sinf number))
     ((double-float)
@@ -1209,7 +1233,17 @@
   "Return the cosine of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     (coerce (nth-value 1 (rational-sincos number)) 'single-float))
+     ;; See SIN.
+     (let ((f (rational-single-float number)))
+       (if f
+	   (%cosf f)
+	   (multiple-value-bind (d err)
+	       (rational-double-float number)
+	     (let ((c (and d (%cos d))))
+	       (coerce (if (and c (> (abs c) (scale-float err 40)))
+			   c
+			   (nth-value 1 (rational-sincos number)))
+		       'single-float))))))
     ((single-float)
      (%cosf number))
     ((double-float)
@@ -1227,9 +1261,24 @@
   "Return the tangent of NUMBER."
   (number-dispatch ((number number))
     ((rational)
-     (multiple-value-bind (s c)
-	 (rational-sincos number)
-       (coerce (/ s c) 'single-float)))
+     ;; See SIN.  The relative error in tan is the error in the
+     ;; argument divided by |sin*cos|, and 1/|sin*cos| = |tan| +
+     ;; 1/|tan|.
+     (let ((f (rational-single-float number)))
+       (if f
+	   (%tanf f)
+	   (multiple-value-bind (d err)
+	       (rational-double-float number)
+	     (let ((tn (and d (%tan d))))
+	       (coerce (if (and tn
+				(or (zerop err)
+				    (< (* (+ (abs tn) (/ (abs tn))) err)
+				       (scale-float 1d0 -40))))
+			   tn
+			   (multiple-value-bind (s c)
+			       (rational-sincos number)
+			     (/ s c)))
+		       'single-float))))))
     ((single-float)
      (%tanf number))
     ((double-float)
@@ -1246,10 +1295,26 @@
       (error (intl:gettext "Argument to CIS is complex: ~S") theta)
       (number-dispatch ((theta real))
 	((rational)
-	 (multiple-value-bind (s c)
-	     (rational-sincos theta)
-	   (complex (coerce c 'single-float)
-		    (coerce s 'single-float))))
+	 ;; See SIN.
+	 (let ((f (rational-single-float theta)))
+	   (if f
+	       (multiple-value-bind (ign s c)
+		   (%%sincosf f)
+		 (declare (ignore ign))
+		 (complex c s))
+	       (multiple-value-bind (d err)
+		   (rational-double-float theta)
+		 (multiple-value-bind (s c)
+		     (if d
+			 (multiple-value-bind (ign s c)
+			     (%%sincos d)
+			   (declare (ignore ign))
+			   (if (> (min (abs s) (abs c)) (scale-float err 40))
+			       (values s c)
+			       (rational-sincos theta)))
+			 (rational-sincos theta))
+		   (complex (coerce c 'single-float)
+			    (coerce s 'single-float)))))))
 	((single-float)
 	 (multiple-value-bind (ign s c)
 	     (%%sincosf theta)
