@@ -205,7 +205,7 @@ arch_skip_instruction(os_context_t * context)
 unsigned char *
 arch_internal_error_arguments(os_context_t * context)
 {
-    return (unsigned char *) (SC_PC(context) + 1);
+    return (unsigned char *) (SC_PC(context) + sizeof(ud1) + 1);
 }
 
 boolean
