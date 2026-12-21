@@ -1030,11 +1030,14 @@
 
 (define-test fround.signed-zero
     (:tag :issues)
-  ;; Check that FROUND returns a signed zero 
+  ;; Check that FROUND returns a signed zero.
+  (assert-eql -0d0 (fround -0d0))
   (assert-eql -0d0 (fround -0.3d0))
   (assert-eql -0d0 (fround -0.5d0))
   (assert-eql 0d0 (fround 0.3d0))
   (assert-eql -1d0 (fround -0.7d0))
+
+  (assert-eql -0f0 (fround -0f0))
   (assert-eql -0f0 (fround -0.3f0))
   (assert-eql -0f0 (fround -0.5f0))
   (assert-eql 0f0 (fround 0.3f0)))
@@ -1050,7 +1053,7 @@
 
 (define-test ftruncate.signed-zero
     (:tag :issues)
-  ;; Check that FTRUNCATE returns a signed zero 
+  ;; Check that FTRUNCATE returns a signed zero.
   (assert-eql -0d0 (ftruncate -0.3d0))
   (assert-eql -0d0 (ftruncate -0.7d0))
   (assert-eql 0d0 (ftruncate 0.7d0))
@@ -1070,7 +1073,7 @@
 (define-test ftruncate.signed-zero.compiled
     (:tag :issues)
   ;; With a bounded argument the compiler uses a different
-  ;; implementation; The the full call MUST agree the deftransform.
+  ;; implementation; The full call MUST agree with the deftransform.
   (let ((dfun (compile nil '(lambda (x)
 			     (declare (type (double-float -1d0 1d0) x))
 			     (ftruncate x))))
@@ -1082,3 +1085,22 @@
     (dolist (x '(-0.7f0 -0.3f0 0.3f0 0.7f0))
       (assert-eql (ftruncate x) (funcall sfun x) x))))
  
+(define-test fround.signed-zero.compiled
+    (:tag :issues)
+  ;; The full call must agree with the deftransform.
+  (let ((dfun (compile nil '(lambda (x)
+			     (declare (double-float x))
+			     (fround x))))
+	(sfun (compile nil '(lambda (x)
+			     (declare (single-float x))
+			     (fround x)))))
+    (dolist (x '(-0.7d0 -0.5d0 -0.3d0 -0d0 0d0 0.3d0 0.7d0))
+      (assert-eql (fround x) (funcall dfun x) x))
+    (dolist (x '(-0.7f0 -0.5f0 -0.3f0 -0f0 0f0 0.3f0 0.7f0))
+      (assert-eql (fround x) (funcall sfun x) x))))
+
+(define-test fround.rational
+    (:tag :issues)
+  (assert-equal '(4.0 -1) (multiple-value-list (fround 7 2)))
+  (assert-equal '(2.0 1/2) (multiple-value-list (fround 5/2)))
+  (assert-equal '(-2.0 -1) (multiple-value-list (fround -5 2))))
