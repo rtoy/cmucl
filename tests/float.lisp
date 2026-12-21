@@ -1039,6 +1039,15 @@
   (assert-eql -0f0 (fround -0.5f0))
   (assert-eql 0f0 (fround 0.3f0)))
 
+#+double-double
+(define-test fround.signed-zero-double-double
+    (:tag :issues)
+  (assert-eql -0w0 (fround -0.3w0))
+  (assert-eql -0w0 (fround -0.5w0))
+  (assert-eql 0w0 (fround 0.3w0))
+  (assert-eql -1w0 (fround -0.7w0)))
+  
+
 (define-test ftruncate.signed-zero
     (:tag :issues)
   ;; Check that FTRUNCATE returns a signed zero 
@@ -1050,6 +1059,14 @@
   (assert-eql -0f0 (ftruncate -0.7f0))
   (assert-eql 0f0 (ftruncate 0.7f0)))
 
+#+double-double
+(define-test ftruncate.signed-zero-double-double
+    (:tag :issues)
+  (assert-eql -0w0 (ftruncate -0.3w0))
+  (assert-eql -0w0 (ftruncate -0.7w0))
+  (assert-eql 0w0 (ftruncate 0.7w0))
+  (assert-eql -1w0 (ftruncate -1.5w0)))
+  
 (define-test ftruncate.signed-zero.compiled
     (:tag :issues)
   ;; With a bounded argument the compiler uses a different

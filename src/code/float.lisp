@@ -1566,7 +1566,8 @@ rounding modes & do ieee round-to-integer.
 (defun %unary-ftruncate/double-double-float (x)
   ;; We should do something like what we do for double-double-float,
   ;; but I'm lazy right now.
-  (coerce (truncate x) 'double-double-float))
+  (float-sign x
+	      (coerce (truncate x) 'double-double-float)))
 
 ;;; %UNARY-FTRUNCATE  --  Interface
 ;;;
@@ -1603,11 +1604,12 @@ rounding modes & do ieee round-to-integer.
 (declaim (inline %unary-fround/single-float %unary-fround/double-float))
 
 ;; %UNARY-FROUND/DOUBLE-FLOAT
+;; %UNARY-FROUND/SINLGE-FLOAT
+;;
 ;;
 ;; Basically the same as fround, but specialized to handle only
 ;; double-floats and to return the first value.  This is the algorithm
 ;; given by Anton Ertl in comp.arch.arithmetic, Oct 26, 2002.
-
 (macrolet
     ((frob (type const-val)
        (let ((arg (gensym "X-"))
@@ -1627,41 +1629,12 @@ rounding modes & do ieee round-to-integer.
   (frob double-float (scale-float 1d0 53))
   (frob single-float (scale-float 1f0 24)))
 
-#+nil
-(defun %unary-fround/double-float (x)
-  (declare (double-float x))
-  (let ((const (scale-float 1d0 53)))
-    (cond ((> x 0)
-	   (+ (- x const) const))
-	  ((< x 0)
-	   (let ((r (- (+ x const) const)))
-	     ;; The result should have the same sign as X.
-	     (float-sign x r)))
-	  (t
-	   x))))
-
-
-;; %UNARY-FROUND/SINLGE-FLOAT
-;;
-;; Same as %UNARY-FROUND/DOUBLE-FLOAT, except specialized for single-float.
-#+nil
-(defun %unary-fround/single-float (x)
-  (declare (single-float x))
-  (let ((const (scale-float 1f0 24)))
-    (cond ((> x 0)
-	   (+ (- x const) const))
-	  ((< x 0)
-	   (let ((r (- (+ x const) const)))
-	     ;; The result should have the same sign as X.
-	     (float-sign x r)))
-	  (t
-	   x))))
-
 #+double-double
 (defun %unary-fround/double-double-float (x)
   ;; We should do something like what we do for double-double-float,
   ;; but I'm lazy right now.
-  (coerce (round x) 'double-double-float))
+  (float-sign x
+	      (coerce (round x) 'double-double-float)))
 
 ;;; %UNARY-FROUND  --  Interface
 ;;;
