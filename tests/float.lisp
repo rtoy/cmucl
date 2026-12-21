@@ -1067,7 +1067,7 @@
   (assert-eql -0w0 (ftruncate -0.7w0))
   (assert-eql 0w0 (ftruncate 0.7w0))
   (assert-eql -1w0 (ftruncate -1.5w0)))
-  
+
 (define-test ftruncate.signed-zero.compiled
     (:tag :issues)
   ;; With a bounded argument the compiler uses a different
@@ -1082,7 +1082,7 @@
       (assert-eql (ftruncate x) (funcall dfun x) x))
     (dolist (x '(-0.7f0 -0.3f0 0.3f0 0.7f0))
       (assert-eql (ftruncate x) (funcall sfun x) x))))
- 
+
 (define-test fround.signed-zero.compiled
     (:tag :issues)
   ;; The full call must agree with the deftransform.

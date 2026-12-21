@@ -1624,8 +1624,8 @@ rounding modes & do ieee round-to-integer.
 		     (let ((,r (- (+ ,arg ,const) ,const)))
 		       ;; The result should have the same sign as X.
 		       (float-sign ,arg ,r)))
-		     (t
-		      ,arg)))))))
+		    (t
+		     ,arg)))))))
   (frob double-float (scale-float 1d0 53))
   (frob single-float (scale-float 1f0 24)))
 
