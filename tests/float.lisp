@@ -1026,3 +1026,42 @@
 	 (r (kernel::float-ratio-float x 'double-float)))
     (assert-equal #x00100000 (kernel:double-float-high-bits r) x)
     (assert-equal 0 (kernel:double-float-low-bits r) x)))
+
+
+(define-test fround.signed-zero
+    (:tag :issues)
+  ;; Check that FROUND returns a signed zero 
+  (assert-eql -0d0 (fround -0.3d0))
+  (assert-eql -0d0 (fround -0.5d0))
+  (assert-eql 0d0 (fround 0.3d0))
+  (assert-eql -1d0 (fround -0.7d0))
+  (assert-eql -0f0 (fround -0.3f0))
+  (assert-eql -0f0 (fround -0.5f0))
+  (assert-eql 0f0 (fround 0.3f0)))
+
+(define-test ftruncate.signed-zero
+    (:tag :issues)
+  ;; Check that FTRUNCATE returns a signed zero 
+  (assert-eql -0d0 (ftruncate -0.3d0))
+  (assert-eql -0d0 (ftruncate -0.7d0))
+  (assert-eql 0d0 (ftruncate 0.7d0))
+  (assert-eql -1d0 (ftruncate -1.5d0))
+  (assert-eql -0f0 (ftruncate -0.3f0))
+  (assert-eql -0f0 (ftruncate -0.7f0))
+  (assert-eql 0f0 (ftruncate 0.7f0)))
+
+(define-test ftruncate.signed-zero.compiled
+    (:tag :issues)
+  ;; With a bounded argument the compiler uses a different
+  ;; implementation; The the full call MUST agree the deftransform.
+  (let ((dfun (compile nil '(lambda (x)
+			     (declare (type (double-float -1d0 1d0) x))
+			     (ftruncate x))))
+	(sfun (compile nil '(lambda (x)
+			     (declare (type (single-float -1f0 1f0) x))
+			     (ftruncate x)))))
+    (dolist (x '(-0.7d0 -0.3d0 0.3d0 0.7d0))
+      (assert-eql (ftruncate x) (funcall dfun x) x))
+    (dolist (x '(-0.7f0 -0.3f0 0.3f0 0.7f0))
+      (assert-eql (ftruncate x) (funcall sfun x) x))))
+ 

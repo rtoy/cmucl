@@ -1503,11 +1503,12 @@ rounding modes & do ieee round-to-integer.
   ;; truncate.
   #-x87
   (let ((r (%unary-fround/single-float x)))
-    (if (> (abs r) (abs x))
-	(if (> r 0)
-	    (- r 1)
-	    (+ r 1))
-	r)))
+    (float-sign x
+		(if (> (abs r) (abs x))
+		    (if (> r 0)
+			(- r 1)
+			(+ r 1))
+		    r))))
 
 ;; %UNARY-FTRUNCATE/DOUBLE-FLOAT
 ;;
@@ -1554,11 +1555,12 @@ rounding modes & do ieee round-to-integer.
   ;; truncate.
   #-x87
   (let ((r (%unary-fround/double-float x)))
-    (if (> (abs r) (abs x))
-	(if (> r 0)
-	    (- r 1)
-	    (+ r 1))
-	r)))
+    (float-sign x
+		(if (> (abs r) (abs x))
+		    (if (> r 0)
+			(- r 1)
+			(+ r 1))
+		    r))))
 
 #+double-double
 (defun %unary-ftruncate/double-double-float (x)
@@ -1605,13 +1607,36 @@ rounding modes & do ieee round-to-integer.
 ;; Basically the same as fround, but specialized to handle only
 ;; double-floats and to return the first value.  This is the algorithm
 ;; given by Anton Ertl in comp.arch.arithmetic, Oct 26, 2002.
+
+(macrolet
+    ((frob (type const-val)
+       (let ((arg (gensym "X-"))
+	     (const (gensym "CONST-"))
+	     (r (gensym "RESULT-")))
+	 `(defun ,(symbolicate "%UNARY-FROUND/" type) (,arg)
+	    (declare (,type ,arg))
+	    (let ((,const ,const-val))
+	      (cond ((> ,arg 0)
+		     (+ (- ,arg ,const) ,const))
+		    ((< ,arg 0)
+		     (let ((,r (- (+ ,arg ,const) ,const)))
+		       ;; The result should have the same sign as X.
+		       (float-sign ,arg ,r)))
+		     (t
+		      ,arg)))))))
+  (frob double-float (scale-float 1d0 53))
+  (frob single-float (scale-float 1f0 24)))
+
+#+nil
 (defun %unary-fround/double-float (x)
   (declare (double-float x))
   (let ((const (scale-float 1d0 53)))
     (cond ((> x 0)
 	   (+ (- x const) const))
 	  ((< x 0)
-	   (- (+ x const) const))
+	   (let ((r (- (+ x const) const)))
+	     ;; The result should have the same sign as X.
+	     (float-sign x r)))
 	  (t
 	   x))))
 
@@ -1619,15 +1644,24 @@ rounding modes & do ieee round-to-integer.
 ;; %UNARY-FROUND/SINLGE-FLOAT
 ;;
 ;; Same as %UNARY-FROUND/DOUBLE-FLOAT, except specialized for single-float.
+#+nil
 (defun %unary-fround/single-float (x)
   (declare (single-float x))
   (let ((const (scale-float 1f0 24)))
     (cond ((> x 0)
 	   (+ (- x const) const))
 	  ((< x 0)
-	   (- (+ x const) const))
+	   (let ((r (- (+ x const) const)))
+	     ;; The result should have the same sign as X.
+	     (float-sign x r)))
 	  (t
 	   x))))
+
+#+double-double
+(defun %unary-fround/double-double-float (x)
+  ;; We should do something like what we do for double-double-float,
+  ;; but I'm lazy right now.
+  (coerce (round x) 'double-double-float))
 
 ;;; %UNARY-FROUND  --  Interface
 ;;;
@@ -1644,7 +1678,10 @@ rounding modes & do ieee round-to-integer.
     ((single-float)
      (%unary-fround/single-float number))
     ((double-float)
-     (%unary-fround/double-float number))))
+     (%unary-fround/double-float number))
+    #+double-double
+    ((double-double-float)
+     (%unary-fround/double-double-float number))))
 
 ) ; not x87
 

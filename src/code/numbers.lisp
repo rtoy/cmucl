@@ -1167,11 +1167,46 @@
 	(values tru rem))))
 
 
+#+nil
 (defun fround (number &optional (divisor 1))
   "Same as ROUND, but returns first value as a float."
   (multiple-value-bind (res rem)
       (round number divisor)
     (values (float res (if (floatp rem) rem 1.0)) rem)))
+
+(defun fround (number &optional (divisor 1))
+  "Same as TRUNCATE, but returns first value as a float."
+  (macrolet ((round-float (rtype)
+	       `(let* ((float-div (coerce divisor ',rtype))
+		       (res (%unary-fround (/ number float-div))))
+		 (values res
+		  (- number
+		   (* (coerce res ',rtype) float-div))))))
+    (number-dispatch ((number real) (divisor real))
+      (((foreach fixnum bignum ratio) (or fixnum bignum ratio))
+       (multiple-value-bind (q r)
+	   (truncate number divisor)
+	 (values (float q) r)))
+      (((foreach single-float double-float #+double-double double-double-float)
+	(or rational single-float))
+       (if (eql divisor 1)
+	   (let ((res (%unary-fround number)))
+	     (values res (- number (coerce res '(dispatch-type number)))))
+	   (round-float (dispatch-type number))))
+      ((double-float (or single-float double-float))
+       (round-float double-float))
+      ((single-float double-float)
+       (round-float double-float))
+      (((foreach fixnum bignum ratio)
+	(foreach single-float double-float #+double-double double-double-float))
+       (round-float (dispatch-type divisor)))
+      #+double-double
+      ((double-double-float (or single-float double-float double-double-float))
+       (round-float double-double-float))
+      #+double-double
+      (((foreach single-float double-float)
+	double-double-float)
+       (round-float double-double-float)))))
 
 ;;;; Comparisons:
 
