@@ -1319,3 +1319,13 @@
 	      (float (+ 1 (expt 2 -53) (expt 2 -200)) 1d0))
   (assert-eql 1.0000001f0
 	      (float (+ 1 (expt 2 -24) (expt 2 -100)) 1f0)))
+
+
+(define-test issue.758.atanh-derive-type
+    (:tag :issues)
+  (let ((f (compile nil '(lambda (x)
+			  (declare (type (single-float -1.0 1.0) x))
+			  (> (atanh x) 1.0)))))
+    ;; (f 0.99) must return T because atanh(.99) is about 2.6.
+    (assert-true (funcall f 0.99))
+    (assert-false (funcall f 0.5))))
