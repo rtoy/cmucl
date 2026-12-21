@@ -333,7 +333,17 @@
 			     (assert (eq (kernel:%class-pcl-class found) class))
 			     found))
 			  (t
-			   (kernel:make-standard-class :pcl-class class))))
+			   (let* ((name (slot-value class 'name))
+				  (found (and name
+					      (kernel::find-class name nil))))
+			     (cond ((and found
+					 (kernel::standard-class-p found)
+					 (null (kernel:%class-pcl-class found)))
+				    (setf (kernel:%class-pcl-class found) class)
+				    found)
+				   (t
+				    (kernel:make-standard-class
+				     :pcl-class class)))))))
 		   (t
 		    (kernel:make-random-pcl-class :pcl-class class)))))))
 	(t
