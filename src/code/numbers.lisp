@@ -1185,7 +1185,7 @@
     (number-dispatch ((number real) (divisor real))
       (((foreach fixnum bignum ratio) (or fixnum bignum ratio))
        (multiple-value-bind (q r)
-	   (truncate number divisor)
+	   (round number divisor)
 	 (values (float q) r)))
       (((foreach single-float double-float #+double-double double-double-float)
 	(or rational single-float))
