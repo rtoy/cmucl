@@ -1166,14 +1166,6 @@
 	(values (+ tru 1) (- rem divisor))
 	(values tru rem))))
 
-
-#+nil
-(defun fround (number &optional (divisor 1))
-  "Same as ROUND, but returns first value as a float."
-  (multiple-value-bind (res rem)
-      (round number divisor)
-    (values (float res (if (floatp rem) rem 1.0)) rem)))
-
 (defun fround (number &optional (divisor 1))
   "Same as TRUNCATE, but returns first value as a float."
   (macrolet ((round-float (rtype)
