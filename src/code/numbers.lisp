@@ -1167,7 +1167,7 @@
 	(values tru rem))))
 
 (defun fround (number &optional (divisor 1))
-  "Same as TRUNCATE, but returns first value as a float."
+  "Same as ROUND, but returns first value as a float."
   (macrolet ((round-float (rtype)
 	       `(let* ((float-div (coerce divisor ',rtype))
 		       (res (%unary-fround (/ number float-div))))

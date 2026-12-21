@@ -1604,7 +1604,7 @@ rounding modes & do ieee round-to-integer.
 (declaim (inline %unary-fround/single-float %unary-fround/double-float))
 
 ;; %UNARY-FROUND/DOUBLE-FLOAT
-;; %UNARY-FROUND/SINLGE-FLOAT
+;; %UNARY-FROUND/SINGLE-FLOAT
 ;;
 ;;
 ;; Basically the same as fround, but specialized to handle only
