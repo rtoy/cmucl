@@ -1564,8 +1564,7 @@ rounding modes & do ieee round-to-integer.
 
 #+double-double
 (defun %unary-ftruncate/double-double-float (x)
-  ;; We should do something like what we do for double-double-float,
-  ;; but I'm lazy right now.
+  ;; Can we do something better?
   (float-sign x
 	      (coerce (truncate x) 'double-double-float)))
 
@@ -1606,10 +1605,11 @@ rounding modes & do ieee round-to-integer.
 ;; %UNARY-FROUND/DOUBLE-FLOAT
 ;; %UNARY-FROUND/SINGLE-FLOAT
 ;;
-;;
 ;; Basically the same as fround, but specialized to handle only
-;; double-floats and to return the first value.  This is the algorithm
-;; given by Anton Ertl in comp.arch.arithmetic, Oct 26, 2002.
+;; double-floats or single-floats and to return the first value.
+;;
+;; This is the algorithm given by Anton Ertl in comp.arch.arithmetic,
+;; Oct 26, 2002.
 (macrolet
     ((frob (type const-val)
        (let ((arg (gensym "X-"))
@@ -1631,8 +1631,7 @@ rounding modes & do ieee round-to-integer.
 
 #+double-double
 (defun %unary-fround/double-double-float (x)
-  ;; We should do something like what we do for double-double-float,
-  ;; but I'm lazy right now.
+  ;; Can we do something better?
   (float-sign x
 	      (coerce (round x) 'double-double-float)))
 

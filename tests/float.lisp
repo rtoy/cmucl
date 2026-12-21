@@ -1027,7 +1027,6 @@
     (assert-equal #x00100000 (kernel:double-float-high-bits r) x)
     (assert-equal 0 (kernel:double-float-low-bits r) x)))
 
-
 (define-test fround.signed-zero
     (:tag :issues)
   ;; Check that FROUND returns a signed zero.
@@ -1049,7 +1048,6 @@
   (assert-eql -0w0 (fround -0.5w0))
   (assert-eql 0w0 (fround 0.3w0))
   (assert-eql -1w0 (fround -0.7w0)))
-  
 
 (define-test ftruncate.signed-zero
     (:tag :issues)
