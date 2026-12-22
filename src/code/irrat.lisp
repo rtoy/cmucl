@@ -481,6 +481,14 @@
     ((= p -1/2) (/ (sqrt b)))
     (t nil)))
 
+(defun complex-expt (base power rtype)
+  (if (and (zerop base)
+	   (plusp (realpart power)))
+      (* base power)
+      (let ((b (coerce base rtype)))
+	(or (expt-xfrm b power)
+	    (exp (* power (log b)))))))
+
 ;;; EXPT  --  Public
 ;;;
 ;;;    If an integer power of a rational, use INTEXP above.  Otherwise, do
@@ -489,6 +497,7 @@
 ;;; COMPLEX-POW which directly computes the complex result.  We also separate
 ;;; the complex-real and real-complex cases from the general complex case.
 ;;;
+#+nil
 (defun expt (base power)
   "Returns BASE raised to the POWER."
   (when (zerop power)
@@ -622,6 +631,156 @@
 	 (* base power)
 	 (or (expt-xfrm base power)
 	     (exp (* power (log base))))))))
+
+(defun expt (base power)
+  "Returns BASE raised to the POWER."
+  (when (zerop power)
+    ;; CLHS says that if the power is 0, the result is 1, subject to
+    ;; numeric contagion.  But what happens if base is infinity or
+    ;; NaN?  Do we silently return 1?  For now, I think we should
+    ;; signal an error if the FP modes say so.
+    (let ((result (1+ (* base power))))
+      ;; If we get an NaN here, that means base*power above didn't
+      ;; produce 0 and FP traps were disabled, so we handle that
+      ;; here.  Should this be a continuable restart?
+      (return-from expt
+	(if (and (floatp result) (float-nan-p result))
+	    (float 1 result)
+	    result))))
+
+  ;; This is really messy and should be cleaned up.  The easiest
+  ;; way to see if we're doing what we should is the macroexpand
+  ;; the number-dispatch and check each branch.
+  ;;
+  ;; We try to apply the rule of float precision contagion (CLHS
+  ;; 12.1.4.4): the result has the same precision has the most
+  ;; precise argument.
+  (number-dispatch ((base number) (power number))
+    (((foreach fixnum (or bignum ratio) (complex rational))
+      integer)
+     (intexp base power))
+    (((foreach single-float double-float)
+      rational)
+     (or (expt-xfrm base power)
+	 (real-expt base power '(dispatch-type base))))
+    (((foreach fixnum (or bignum ratio) single-float)
+      (foreach ratio single-float))
+     (or (expt-xfrm (coerce base 'single-float) power)
+	 (real-expt base power 'single-float)))
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      double-float)
+     (or (expt-xfrm (coerce base 'double-float) power)
+	 (real-expt base power 'double-float)))
+    ((double-float single-float)
+     (or (expt-xfrm (coerce base 'double-float) power)
+	 (real-expt base power 'double-float)))
+    #+double-double
+    (((foreach fixnum (or bignum ratio) single-float double-float
+	       double-double-float)
+      double-double-float)
+     (or (expt-xfrm (coerce base 'double-double-float) power)
+	 (dd-%pow (coerce base 'double-double-float) power)))
+    #+double-double
+    ((double-double-float
+      (foreach fixnum (or bignum ratio) single-float double-float))
+     (or (expt-xfrm base power)
+	 (dd-%pow base (coerce power 'double-double-float))))
+    (((foreach (complex rational) (complex single-float) (complex double-float)
+	       #+double-double (complex double-double-float))
+      rational)
+     (or (expt-xfrm base power)
+	 (* (expt (abs base) power)
+	    (cis (* power (phase base))))))
+    #+double-double
+    ((double-double-float
+      complex)
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      (foreach (complex double-float)))
+     ;; Result should have double-float accuracy.  Use log2 in
+     ;; case the base won't fit in a double-float.
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base) +log-2d0+)))))
+    ((double-float
+      (foreach (complex rational) (complex single-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (log base))))
+     (complex-expt base power 'double-float))
+    #+double-double
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      (foreach (complex double-double-float)))
+     ;; Result should have double-double-float accuracy.  Use log2
+     ;; in case the base won't fit in a double-float.
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+    (((foreach fixnum (or bignum ratio) single-float)
+      (foreach (complex rational) (complex single-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (log base))))
+     (complex-expt base power 'single-float))
+    (((foreach (complex rational) (complex single-float))
+      (foreach single-float (complex rational) (complex single-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex single-float)) power)
+	     (exp (* power (log base)))))
+     (complex-expt base power '(complex single-float)))
+    (((foreach (complex rational) (complex single-float))
+      (foreach double-float (complex double-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-float)))))))
+     (complex-expt base power '(complex double-float)))
+    #+double-double
+    (((foreach (complex rational) (complex single-float))
+      (foreach double-double-float (complex double-double-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-double-float)))))))
+     (complex-expt base power '(complex double-double-float)))
+    (((foreach (complex double-float))
+      (foreach single-float double-float
+	       (complex rational) (complex single-float) (complex double-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm base power)
+	     (exp (* power (log base)))))
+     (complex-expt base power '(complex double-float)))
+    #+double-double
+    (((foreach (complex double-float))
+      (foreach double-double-float (complex double-double-float)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-double-float)))))))
+     (complex-expt base power '(complex double-double-float)))
+    #+double-double
+    (((foreach (complex double-double-float))
+      (foreach float (complex float) (complex rational)))
+     #+nil
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm base power)
+	     (exp (* power (log base)))))
+     (complex-expt base power '(complex double-double-float)))))
 
 (declaim (ext:end-block))
 
