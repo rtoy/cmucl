@@ -706,11 +706,9 @@
 	 (exp (* power (* (log2 base) +log-2d0+)))))
     ((double-float
       (foreach (complex rational) (complex single-float)))
-     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (log base))))
-     (complex-expt base power 'double-float))
+	 (exp (* power (log base)))))
     #+double-double
     (((foreach fixnum (or bignum ratio) single-float double-float)
       (foreach (complex double-double-float)))
@@ -721,11 +719,9 @@
 	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
     (((foreach fixnum (or bignum ratio) single-float)
       (foreach (complex rational) (complex single-float)))
-     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (log base))))
-     (complex-expt base power 'single-float))
+	 (exp (* power (log base)))))
     (((foreach (complex rational) (complex single-float))
       (foreach single-float (complex rational) (complex single-float)))
      #+nil
