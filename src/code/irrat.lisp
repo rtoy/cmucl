@@ -333,6 +333,7 @@
 ;;  0 - not an integer
 ;;  1 - an odd int
 ;;  2 - an even int
+#+nil
 (defun isint (ihi lo)
   (declare (type (unsigned-byte 31) ihi)
 	   (type (unsigned-byte 32) lo)
@@ -362,6 +363,23 @@
 			(setq isint (- 2 (logand j 1))))))))))
     isint))
 
+(defun isint (y)
+  (declare (double-float y))
+  ;; r = y - 2*ftruncate(y/2)
+  ;;
+  ;; This is exact for every finite y because y/2 is exact and so is
+  ;; ftruncate.
+  (let ((r (- y (* 2 (ftruncate (* y 0.5d0))))))
+    (cond ((zerop r)
+	   ;; even
+	   2)
+	  ((= (abs r) 1d0)
+	   ;; odd
+	   1)
+	  (t
+	   ;; Not an integer
+	   0))))
+
 (defun real-expt (x y rtype)
   (let ((x (coerce x 'double-float))
 	(y (coerce y 'double-float)))
@@ -384,26 +402,26 @@
 		(> y-ihi #x7ff00000)
 		(and (= y-ihi #x7ff00000) (/= y-lo 0)))
 	(return-from real-expt (coerce (+ x y) rtype)))
-      (let ((yisint (if (< x-hi 0) (isint y-ihi y-lo) 0)))
+      ;; special value of y
+      (when (and (zerop y-lo) (= y-ihi #x7ff00000))
+	;; y is +-inf
+	(return-from real-expt
+	  (cond ((and (= x-ihi #x3ff00000) (zerop x-lo))
+		 ;; +-1**inf is NaN
+		 (coerce (- y y) rtype))
+		((>= x-ihi #x3ff00000)
+		 ;; (|x|>1)**+-inf = inf,0
+		 (if (>= y-hi 0)
+		     (coerce y rtype)
+		     (coerce 0 rtype)))
+		(t
+		 ;; (|x|<1)**-,+inf = inf,0
+		 (if (< y-hi 0)
+		     (coerce (- y) rtype)
+		     (coerce 0 rtype))))))
+      (let ((yisint (if (< x-hi 0) (isint y) 0)))
+	;; y is not an infinity.
 	(declare (type fixnum yisint))
-	;; special value of y
-	(when (and (zerop y-lo) (= y-ihi #x7ff00000))
-	  ;; y is +-inf
-	  (return-from real-expt
-	    (cond ((and (= x-ihi #x3ff00000) (zerop x-lo))
-		   ;; +-1**inf is NaN
-		   (coerce (- y y) rtype))
-		  ((>= x-ihi #x3ff00000)
-		   ;; (|x|>1)**+-inf = inf,0
-		   (if (>= y-hi 0)
-		       (coerce y rtype)
-		       (coerce 0 rtype)))
-		  (t
-		   ;; (|x|<1)**-,+inf = inf,0
-		   (if (< y-hi 0)
-		       (coerce (- y) rtype)
-		       (coerce 0 rtype))))))
-
 	(let ((abs-x (abs x)))
 	  (declare (double-float abs-x))
 	  ;; special value of x
