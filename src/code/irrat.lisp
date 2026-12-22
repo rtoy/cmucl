@@ -481,6 +481,21 @@
     ((= p -1/2) (/ (sqrt b)))
     (t nil)))
 
+;; Want these to be inline so the compiler can derive the types of the
+;; args so we don't do generic arithmetic unnecessarily.
+(declaim (inline real-complex-expt  real-complex-expt-log2 complex-expt))
+(defun real-complex-expt (base power)
+  (if (and (zerop base)
+	   (plusp (realpart power)))
+      (* base power)
+      (exp (* power (log base)))))
+
+(defun real-complex-expt-log2 (base power float-type log-2)
+  (if (and (zerop base)
+	   (plusp (realpart power)))
+      (* base power)
+      (exp (* power (* (log2 base float-type) log-2)))))
+
 (defun complex-expt (base power rtype)
   (if (and (zerop base)
 	   (plusp (realpart power)))
@@ -694,34 +709,44 @@
     #+double-double
     ((double-double-float
       complex)
+     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+	 (exp (* power (* (log2 base 1w0) +log-2w0+))))
+     (real-complex-expt-log2 base power 1w0 +log-2w0+))
     (((foreach fixnum (or bignum ratio) single-float double-float)
       (foreach (complex double-float)))
      ;; Result should have double-float accuracy.  Use log2 in
      ;; case the base won't fit in a double-float.
+     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (* (log2 base) +log-2d0+)))))
+	 (exp (* power (* (log2 base) +log-2d0+))))
+     (real-complex-expt-log2 base power 1d0 +log-2d0+))
     ((double-float
       (foreach (complex rational) (complex single-float)))
+     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (log base)))))
+	 (exp (* power (log base))))
+     (real-complex-expt base power))
     #+double-double
     (((foreach fixnum (or bignum ratio) single-float double-float)
       (foreach (complex double-double-float)))
      ;; Result should have double-double-float accuracy.  Use log2
      ;; in case the base won't fit in a double-float.
+     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+	 (exp (* power (* (log2 base 1w0) +log-2w0+))))
+     (real-complex-expt-log2 base power 1w0 +log-2w0+))
     (((foreach fixnum (or bignum ratio) single-float)
       (foreach (complex rational) (complex single-float)))
+     #+nil
      (if (and (zerop base) (plusp (realpart power)))
 	 (* base power)
-	 (exp (* power (log base)))))
+	 (exp (* power (log base))))
+     (real-complex-expt base power))
     (((foreach (complex rational) (complex single-float))
       (foreach single-float (complex rational) (complex single-float)))
      #+nil
