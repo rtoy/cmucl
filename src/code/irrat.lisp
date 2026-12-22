@@ -327,6 +327,141 @@
 	   (setq base (* base base))
 	   (setq power nextn)))))
 
+(declaim (ext:start-block expt))
+
+;; determine if the double float is an integer.
+;;  0 - not an integer
+;;  1 - an odd int
+;;  2 - an even int
+(defun isint (ihi lo)
+  (declare (type (unsigned-byte 31) ihi)
+	   (type (unsigned-byte 32) lo)
+	   (optimize (speed 3) (safety 0)))
+  (let ((isint 0))
+    (declare (type fixnum isint))
+    (cond ((>= ihi #x43400000)		; exponent >= 53
+	   (setq isint 2))
+	  ((>= ihi #x3ff00000)
+	   (let ((k (- (ash ihi -20) #x3ff))) ; exponent
+	     (declare (type (mod 53) k))
+	     (cond ((> k 20)
+		    (let* ((shift (- 52 k))
+			   (j (logand (ash lo (- shift))))
+			   (j2 (ash j shift)))
+		      (declare (type (mod 32) shift)
+			       (type (unsigned-byte 32) j j2))
+		      (when (= j2 lo)
+			(setq isint (- 2 (logand j 1))))))
+		   ((= lo 0)
+		    (let* ((shift (- 20 k))
+			   (j (ash ihi (- shift)))
+			   (j2 (ash j shift)))
+		      (declare (type (mod 32) shift)
+			       (type (unsigned-byte 31) j j2))
+		      (when (= j2 ihi)
+			(setq isint (- 2 (logand j 1))))))))))
+    isint))
+
+(defun real-expt (x y rtype)
+  (let ((x (coerce x 'double-float))
+	(y (coerce y 'double-float)))
+    (declare (double-float x y))
+    (let* ((x-hi (kernel:double-float-high-bits x))
+	   (x-lo (kernel:double-float-low-bits x))
+	   (x-ihi (logand x-hi #x7fffffff))
+	   (y-hi (kernel:double-float-high-bits y))
+	   (y-lo (kernel:double-float-low-bits y))
+	   (y-ihi (logand y-hi #x7fffffff)))
+      (declare (type (signed-byte 32) x-hi y-hi)
+	       (type (unsigned-byte 31) x-ihi y-ihi)
+	       (type (unsigned-byte 32) x-lo y-lo))
+      ;; y==zero: x**0 = 1
+      (when (zerop (logior y-ihi y-lo))
+	(return-from real-expt (coerce 1d0 rtype)))
+      ;; +-NaN return x+y
+      (when (or (> x-ihi #x7ff00000)
+		(and (= x-ihi #x7ff00000) (/= x-lo 0))
+		(> y-ihi #x7ff00000)
+		(and (= y-ihi #x7ff00000) (/= y-lo 0)))
+	(return-from real-expt (coerce (+ x y) rtype)))
+      (let ((yisint (if (< x-hi 0) (isint y-ihi y-lo) 0)))
+	(declare (type fixnum yisint))
+	;; special value of y
+	(when (and (zerop y-lo) (= y-ihi #x7ff00000))
+	  ;; y is +-inf
+	  (return-from real-expt
+	    (cond ((and (= x-ihi #x3ff00000) (zerop x-lo))
+		   ;; +-1**inf is NaN
+		   (coerce (- y y) rtype))
+		  ((>= x-ihi #x3ff00000)
+		   ;; (|x|>1)**+-inf = inf,0
+		   (if (>= y-hi 0)
+		       (coerce y rtype)
+		       (coerce 0 rtype)))
+		  (t
+		   ;; (|x|<1)**-,+inf = inf,0
+		   (if (< y-hi 0)
+		       (coerce (- y) rtype)
+		       (coerce 0 rtype))))))
+
+	(let ((abs-x (abs x)))
+	  (declare (double-float abs-x))
+	  ;; special value of x
+	  (when (and (zerop x-lo)
+		     (or (= x-ihi #x7ff00000) (zerop x-ihi)
+			 (= x-ihi #x3ff00000)))
+	    ;; x is +-0,+-inf,+-1
+	    (let ((z (if (< y-hi 0)
+			 (/ 1 abs-x)	; z = (1/|x|)
+			 abs-x)))
+	      (declare (double-float z))
+	      (when (< x-hi 0)
+		(cond ((and (= x-ihi #x3ff00000) (zerop yisint))
+		       ;; (-1)**non-int
+		       (let ((y*pi (* y pi)))
+			 (declare (double-float y*pi))
+			 (return-from real-expt
+			   (complex
+			    (coerce (%cos y*pi) rtype)
+			    (coerce (%sin y*pi) rtype)))))
+		      ((= yisint 1)
+		       ;; (x<0)**odd = -(|x|**odd)
+		       (setq z (- z)))))
+	      (return-from real-expt (coerce z rtype))))
+		       
+	  (if (>= x-hi 0)
+	      ;; x>0
+	      (coerce (kernel::%pow x y) rtype)
+	      ;; x<0
+	      (let ((pow (kernel::%pow abs-x y)))
+		(declare (double-float pow))
+		(case yisint
+		  (1			; Odd
+		   (coerce (* -1d0 pow) rtype))
+		  (2			; Even
+		   (coerce pow rtype))
+		  (t			; Non-integer
+		   (let ((y*pi (* y pi)))
+		     (declare (double-float y*pi))
+		     (complex
+		      (coerce (* pow (%cos y*pi)) rtype)
+		      (coerce (* pow (%sin y*pi)) rtype))))))))))))
+
+(defun expt-xfrm (b p)
+  ;; Apply the same transformation as in the deftransform
+  ;; for expt in compiler/srctran.lisp.  Only call this
+  ;; if B is more contagious than P.  Otherwise, the type
+  ;; of the result will be wrong which will confuse the
+  ;; compiler!  Return NIL if the transform can't be
+  ;; applied.
+  (cond
+    ((= p 2) (* b b))
+    ((= p -2) (/ (* b b)))
+    ((= p 3) (* b b b))
+    ((= p -3) (/ (* b b b)))
+    ((= p 1/2) (sqrt b))
+    ((= p -1/2) (/ (sqrt b)))
+    (t nil)))
 
 ;;; EXPT  --  Public
 ;;;
@@ -338,266 +473,139 @@
 ;;;
 (defun expt (base power)
   "Returns BASE raised to the POWER."
-  (if (zerop power)
-      ;; CLHS says that if the power is 0, the result is 1, subject to
-      ;; numeric contagion.  But what happens if base is infinity or
-      ;; NaN?  Do we silently return 1?  For now, I think we should
-      ;; signal an error if the FP modes say so.
-      (let ((result (1+ (* base power))))
-	;; If we get an NaN here, that means base*power above didn't
-	;; produce 0 and FP traps were disabled, so we handle that
-	;; here.  Should this be a continuable restart?
+  (when (zerop power)
+    ;; CLHS says that if the power is 0, the result is 1, subject to
+    ;; numeric contagion.  But what happens if base is infinity or
+    ;; NaN?  Do we silently return 1?  For now, I think we should
+    ;; signal an error if the FP modes say so.
+    (let ((result (1+ (* base power))))
+      ;; If we get an NaN here, that means base*power above didn't
+      ;; produce 0 and FP traps were disabled, so we handle that
+      ;; here.  Should this be a continuable restart?
+      (return-from expt
 	(if (and (floatp result) (float-nan-p result))
 	    (float 1 result)
-	    result))
-    (labels (;; determine if the double float is an integer.
-	     ;;  0 - not an integer
-	     ;;  1 - an odd int
-	     ;;  2 - an even int
-	     (isint (ihi lo)
-	       (declare (type (unsigned-byte 31) ihi)
-			(type (unsigned-byte 32) lo)
-			(optimize (speed 3) (safety 0)))
-	       (let ((isint 0))
-		 (declare (type fixnum isint))
-		 (cond ((>= ihi #x43400000)	; exponent >= 53
-			(setq isint 2))
-		       ((>= ihi #x3ff00000)
-			(let ((k (- (ash ihi -20) #x3ff)))	; exponent
-			  (declare (type (mod 53) k))
-			  (cond ((> k 20)
-				 (let* ((shift (- 52 k))
-					(j (logand (ash lo (- shift))))
-					(j2 (ash j shift)))
-				   (declare (type (mod 32) shift)
-					    (type (unsigned-byte 32) j j2))
-				   (when (= j2 lo)
-				     (setq isint (- 2 (logand j 1))))))
-				((= lo 0)
-				 (let* ((shift (- 20 k))
-					(j (ash ihi (- shift)))
-					(j2 (ash j shift)))
-				   (declare (type (mod 32) shift)
-					    (type (unsigned-byte 31) j j2))
-				   (when (= j2 ihi)
-				     (setq isint (- 2 (logand j 1))))))))))
-		 isint))
-	     (real-expt (x y rtype)
-	       (let ((x (coerce x 'double-float))
-		     (y (coerce y 'double-float)))
-		 (declare (double-float x y))
-		 (let* ((x-hi (kernel:double-float-high-bits x))
-			(x-lo (kernel:double-float-low-bits x))
-			(x-ihi (logand x-hi #x7fffffff))
-			(y-hi (kernel:double-float-high-bits y))
-			(y-lo (kernel:double-float-low-bits y))
-			(y-ihi (logand y-hi #x7fffffff)))
-		   (declare (type (signed-byte 32) x-hi y-hi)
-			    (type (unsigned-byte 31) x-ihi y-ihi)
-			    (type (unsigned-byte 32) x-lo y-lo))
-		   ;; y==zero: x**0 = 1
-		   (when (zerop (logior y-ihi y-lo))
-		     (return-from real-expt (coerce 1d0 rtype)))
-		   ;; +-NaN return x+y
-		   (when (or (> x-ihi #x7ff00000)
-			     (and (= x-ihi #x7ff00000) (/= x-lo 0))
-			     (> y-ihi #x7ff00000)
-			     (and (= y-ihi #x7ff00000) (/= y-lo 0)))
-		     (return-from real-expt (coerce (+ x y) rtype)))
-		   (let ((yisint (if (< x-hi 0) (isint y-ihi y-lo) 0)))
-		     (declare (type fixnum yisint))
-		     ;; special value of y
-		     (when (and (zerop y-lo) (= y-ihi #x7ff00000))
-		       ;; y is +-inf
-		       (return-from real-expt
-			 (cond ((and (= x-ihi #x3ff00000) (zerop x-lo))
-				;; +-1**inf is NaN
-				(coerce (- y y) rtype))
-			       ((>= x-ihi #x3ff00000)
-				;; (|x|>1)**+-inf = inf,0
-				(if (>= y-hi 0)
-				    (coerce y rtype)
-				    (coerce 0 rtype)))
-			       (t
-				;; (|x|<1)**-,+inf = inf,0
-				(if (< y-hi 0)
-				    (coerce (- y) rtype)
-				    (coerce 0 rtype))))))
+	    result))))
 
-		     (let ((abs-x (abs x)))
-		       (declare (double-float abs-x))
-		       ;; special value of x
-		       (when (and (zerop x-lo)
-				  (or (= x-ihi #x7ff00000) (zerop x-ihi)
-				      (= x-ihi #x3ff00000)))
-			 ;; x is +-0,+-inf,+-1
-			 (let ((z (if (< y-hi 0)
-				      (/ 1 abs-x)	; z = (1/|x|)
-				      abs-x)))
-			   (declare (double-float z))
-			   (when (< x-hi 0)
-			     (cond ((and (= x-ihi #x3ff00000) (zerop yisint))
-				    ;; (-1)**non-int
-				    (let ((y*pi (* y pi)))
-				      (declare (double-float y*pi))
-				      (return-from real-expt
-				        (complex
-					 (coerce (%cos y*pi) rtype)
-					 (coerce (%sin y*pi) rtype)))))
-				   ((= yisint 1)
-				    ;; (x<0)**odd = -(|x|**odd)
-				    (setq z (- z)))))
-			   (return-from real-expt (coerce z rtype))))
-		       
-		       (if (>= x-hi 0)
-			   ;; x>0
-			   (coerce (kernel::%pow x y) rtype)
-			   ;; x<0
-			   (let ((pow (kernel::%pow abs-x y)))
-			     (declare (double-float pow))
-			     (case yisint
-			       (1 ; Odd
-				(coerce (* -1d0 pow) rtype))
-			       (2 ; Even
-				(coerce pow rtype))
-			       (t ; Non-integer
-				(let ((y*pi (* y pi)))
-				  (declare (double-float y*pi))
-				  (complex
-				   (coerce (* pow (%cos y*pi)) rtype)
-				   (coerce (* pow (%sin y*pi)) rtype))))))))))))
-	     (expt-xfrm (b p)
-	       ;; Apply the same transformation as in the deftransform
-	       ;; for expt in compiler/srctran.lisp.  Only call this
-	       ;; if B is more contagious than P.  Otherwise, the type
-	       ;; of the result will be wrong which will confuse the
-	       ;; compiler!  Return NIL if the transform can't be
-	       ;; applied.
-	       (cond
-		 ((= p 2) (* b b))
-		 ((= p -2) (/ (* b b)))
-		 ((= p 3) (* b b b))
-		 ((= p -3) (/ (* b b b)))
-		 ((= p 1/2) (sqrt b))
-		 ((= p -1/2) (/ (sqrt b)))
-		 (t nil))))
-      ;; This is really messy and should be cleaned up.  The easiest
-      ;; way to see if we're doing what we should is the macroexpand
-      ;; the number-dispatch and check each branch.
-      ;;
-      ;; We try to apply the rule of float precision contagion (CLHS
-      ;; 12.1.4.4): the result has the same precision has the most
-      ;; precise argument.
-      (number-dispatch ((base number) (power number))
-        (((foreach fixnum (or bignum ratio) (complex rational))
-	  integer)
-	 (intexp base power))
-	(((foreach single-float double-float)
-	  rational)
+  ;; This is really messy and should be cleaned up.  The easiest
+  ;; way to see if we're doing what we should is the macroexpand
+  ;; the number-dispatch and check each branch.
+  ;;
+  ;; We try to apply the rule of float precision contagion (CLHS
+  ;; 12.1.4.4): the result has the same precision has the most
+  ;; precise argument.
+  (number-dispatch ((base number) (power number))
+    (((foreach fixnum (or bignum ratio) (complex rational))
+      integer)
+     (intexp base power))
+    (((foreach single-float double-float)
+      rational)
+     (or (expt-xfrm base power)
+	 (real-expt base power '(dispatch-type base))))
+    (((foreach fixnum (or bignum ratio) single-float)
+      (foreach ratio single-float))
+     (or (expt-xfrm (coerce base 'single-float) power)
+	 (real-expt base power 'single-float)))
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      double-float)
+     (or (expt-xfrm (coerce base 'double-float) power)
+	 (real-expt base power 'double-float)))
+    ((double-float single-float)
+     (or (expt-xfrm (coerce base 'double-float) power)
+	 (real-expt base power 'double-float)))
+    #+double-double
+    (((foreach fixnum (or bignum ratio) single-float double-float
+	       double-double-float)
+      double-double-float)
+     (or (expt-xfrm (coerce base 'double-double-float) power)
+	 (dd-%pow (coerce base 'double-double-float) power)))
+    #+double-double
+    ((double-double-float
+      (foreach fixnum (or bignum ratio) single-float double-float))
+     (or (expt-xfrm base power)
+	 (dd-%pow base (coerce power 'double-double-float))))
+    (((foreach (complex rational) (complex single-float) (complex double-float)
+	       #+double-double (complex double-double-float))
+      rational)
+     (or (expt-xfrm base power)
+	 (* (expt (abs base) power)
+	    (cis (* power (phase base))))))
+    #+double-double
+    ((double-double-float
+      complex)
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      (foreach (complex double-float)))
+     ;; Result should have double-float accuracy.  Use log2 in
+     ;; case the base won't fit in a double-float.
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base) +log-2d0+)))))
+    ((double-float
+      (foreach (complex rational) (complex single-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (log base)))))
+    #+double-double
+    (((foreach fixnum (or bignum ratio) single-float double-float)
+      (foreach (complex double-double-float)))
+     ;; Result should have double-double-float accuracy.  Use log2
+     ;; in case the base won't fit in a double-float.
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (* (log2 base 1w0) +log-2w0+)))))
+    (((foreach fixnum (or bignum ratio) single-float)
+      (foreach (complex rational) (complex single-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (exp (* power (log base)))))
+    (((foreach (complex rational) (complex single-float))
+      (foreach single-float (complex rational) (complex single-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex single-float)) power)
+	     (exp (* power (log base))))))
+    (((foreach (complex rational) (complex single-float))
+      (foreach double-float (complex double-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-float))))))))
+    #+double-double
+    (((foreach (complex rational) (complex single-float))
+      (foreach double-double-float (complex double-double-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-double-float))))))))
+    (((foreach (complex double-float))
+      (foreach single-float double-float
+	       (complex rational) (complex single-float) (complex double-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
 	 (or (expt-xfrm base power)
-	     (real-expt base power '(dispatch-type base))))
-	(((foreach fixnum (or bignum ratio) single-float)
-	  (foreach ratio single-float))
-	 (or (expt-xfrm (coerce base 'single-float) power)
-	     (real-expt base power 'single-float)))
-	(((foreach fixnum (or bignum ratio) single-float double-float)
-	  double-float)
-	 (or (expt-xfrm (coerce base 'double-float) power)
-	     (real-expt base power 'double-float)))
-	((double-float single-float)
-	 (or (expt-xfrm (coerce base 'double-float) power)
-	     (real-expt base power 'double-float)))
-	#+double-double
-	(((foreach fixnum (or bignum ratio) single-float double-float
-		   double-double-float)
-	  double-double-float)
-	 (or (expt-xfrm (coerce base 'double-double-float) power)
-	     (dd-%pow (coerce base 'double-double-float) power)))
-	#+double-double
-	((double-double-float
-	  (foreach fixnum (or bignum ratio) single-float double-float))
+	     (exp (* power (log base))))))
+    #+double-double
+    (((foreach (complex double-float))
+      (foreach double-double-float (complex double-double-float)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
+	 (or (expt-xfrm (coerce base '(complex double-double-float))
+			power)
+	     (exp (* power (log (coerce base '(complex double-double-float))))))))
+    #+double-double
+    (((foreach (complex double-double-float))
+      (foreach float (complex float) (complex rational)))
+     (if (and (zerop base) (plusp (realpart power)))
+	 (* base power)
 	 (or (expt-xfrm base power)
-	     (dd-%pow base (coerce power 'double-double-float))))
-	(((foreach (complex rational) (complex single-float) (complex double-float)
-		   #+double-double (complex double-double-float))
-	  rational)
-	 (or (expt-xfrm base power)
-	     (* (expt (abs base) power)
-		(cis (* power (phase base))))))
-	#+double-double
-	((double-double-float
-	  complex)
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (exp (* power (* (log2 base 1w0) +log-2w0+)))))
-	(((foreach fixnum (or bignum ratio) single-float double-float)
-	  (foreach (complex double-float)))
-	 ;; Result should have double-float accuracy.  Use log2 in
-	 ;; case the base won't fit in a double-float.
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (exp (* power (* (log2 base) +log-2d0+)))))
-	((double-float
-	  (foreach (complex rational) (complex single-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (exp (* power (log base)))))
-	#+double-double
-	(((foreach fixnum (or bignum ratio) single-float double-float)
-	  (foreach (complex double-double-float)))
-	 ;; Result should have double-double-float accuracy.  Use log2
-	 ;; in case the base won't fit in a double-float.
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (exp (* power (* (log2 base 1w0) +log-2w0+)))))
-	(((foreach fixnum (or bignum ratio) single-float)
-	  (foreach (complex rational) (complex single-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (exp (* power (log base)))))
-	(((foreach (complex rational) (complex single-float))
-	  (foreach single-float (complex rational) (complex single-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm (coerce base '(complex single-float)) power)
-		 (exp (* power (log base))))))
-	(((foreach (complex rational) (complex single-float))
-	  (foreach double-float (complex double-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm (coerce base '(complex double-float))
-			    power)
-		 (exp (* power (log (coerce base '(complex double-float))))))))
-	#+double-double
-	(((foreach (complex rational) (complex single-float))
-	  (foreach double-double-float (complex double-double-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm (coerce base '(complex double-double-float))
-			    power)
-		 (exp (* power (log (coerce base '(complex double-double-float))))))))
-	(((foreach (complex double-float))
-	  (foreach single-float double-float
-		   (complex rational) (complex single-float) (complex double-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm base power)
-		 (exp (* power (log base))))))
-	#+double-double
-	(((foreach (complex double-float))
-	  (foreach double-double-float (complex double-double-float)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm (coerce base '(complex double-double-float))
-			    power)
-		 (exp (* power (log (coerce base '(complex double-double-float))))))))
-	#+double-double
-	(((foreach (complex double-double-float))
-	  (foreach float (complex float) (complex rational)))
-	 (if (and (zerop base) (plusp (realpart power)))
-	     (* base power)
-	     (or (expt-xfrm base power)
-		 (exp (* power (log base))))))))))
+	     (exp (* power (log base))))))))
+
+(declaim (ext:end-block))
 
 ;; Log base 2 of a real number.  The result is a either a double-float
 ;; or double-double-float number (real or complex, as appropriate),
