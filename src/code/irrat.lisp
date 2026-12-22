@@ -380,6 +380,7 @@
 	   ;; Not an integer
 	   0))))
 
+#+nil
 (defun real-expt (x y rtype)
   (let ((x (coerce x 'double-float))
 	(y (coerce y 'double-float)))
@@ -464,6 +465,58 @@
 		     (complex
 		      (coerce (* pow (%cos y*pi)) rtype)
 		      (coerce (* pow (%sin y*pi)) rtype))))))))))))
+
+(defun real-expt (x y rtype)
+  (let ((x (coerce x 'double-float))
+	(y (coerce y 'double-float)))
+    (declare (double-float x y))
+    (cond
+      ((zerop y)
+       ;; x**0 = 1, even if x is NaN.  Y can be zero here if a tiny
+       ;; rational underflowed when coerced.
+       (coerce 1d0 rtype))
+      ((or (float-nan-p x)
+	   (float-nan-p y))
+       ;; X or Y is NaN.  Signal invalid (if enabled) and return NaN
+       ;; of the desired type.
+       (coerce (+ x y) rtype))
+      ((and (float-infinity-p y)
+	    (= (abs x) 1))
+       ;; +-1**+-inf is NaN, signaling invalid.
+       (coerce (- y y) rtype))
+      ((and (< x 0)
+	    (not (float-infinity-p x))
+	    (not (float-infinity-p y)))
+       ;; Negative finite base, finite power.  R = Y mod 2, computed
+       ;; exactly, gives the parity of an integer Y and the phase for
+       ;; a non-integer Y.
+       ;;
+       ;; When y is an integer:
+       ;;   y even:  (-x)^y = |x|^y
+       ;;   y odd:   (-x)^y = -(|x|^y)
+       ;;
+       ;; Otherwise
+       ;;
+       ;;   (-x)^y = exp(y*log(-x))
+       ;;          = exp(y*(log|x| + i*pi))
+       ;;          = exp(y*log|x|)*exp(i*y*pi)
+       ;;          = |x|^y*cis(y*pi)
+       (let ((r (- y (* 2 (ftruncate (* y 0.5d0)))))
+	     (pow (kernel::%pow (- x) y)))
+	 (cond ((zerop r)
+		;; Even power so return |x|^y
+		(coerce pow rtype))
+	       ((= (abs r) 1)
+		;; Odd power so return -(|x|^y)
+		(coerce (- pow) rtype))
+	       (t
+		;; Non-integer y.
+		(let ((r*pi (* r pi)))
+		  (complex (coerce (* pow (%cos r*pi)) rtype)
+			   (coerce (* pow (%sin r*pi)) rtype)))))))
+      (t
+       ;; %pow can handle all the other cases.
+       (coerce (kernel::%pow x y) rtype)))))
 
 (defun expt-xfrm (b p)
   ;; Apply the same transformation as in the deftransform
