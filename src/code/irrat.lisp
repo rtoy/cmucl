@@ -384,14 +384,22 @@
        ;; %pow can handle all the other cases.
        (coerce (kernel::%pow x y) rtype)))))
 
+;; Want these to be inline so the compiler can derive the types of the
+;; args so we don't do generic arithmetic unnecessarily.
+(declaim (inline expt-xfrm
+		 real-complex-expt
+		 real-complex-expt-log2
+		 complex-expt))
 (defun expt-xfrm (b p)
-  ;; Apply the same transformation as in the deftransform
+  ;; Apply the same transformation as in the deftransforms
   ;; for expt in compiler/srctran.lisp.  Only call this
   ;; if B is more contagious than P.  Otherwise, the type
   ;; of the result will be wrong which will confuse the
   ;; compiler!  Return NIL if the transform can't be
   ;; applied.
   (cond
+    ((= p 1) b)
+    ((= p -1) (/ b))
     ((= p 2) (* b b))
     ((= p -2) (/ (* b b)))
     ((= p 3) (* b b b))
@@ -400,11 +408,6 @@
     ((= p -1/2) (/ (sqrt b)))
     (t nil)))
 
-;; Want these to be inline so the compiler can derive the types of the
-;; args so we don't do generic arithmetic unnecessarily.
-(declaim (inline real-complex-expt
-		 real-complex-expt-log2
-		 complex-expt))
 (defun real-complex-expt (base power)
   (if (and (zerop base)
 	   (plusp (realpart power)))

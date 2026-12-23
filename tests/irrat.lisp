@@ -272,3 +272,165 @@
   (assert-eql -0.37106498060016496d0
 	      (kernel:%log (kernel:make-double-float (+ 1071644672 398457) 0))))
 
+
+
+;;; Tests of EXPT across combinations of argument types.
+
+(defparameter *expt-bases*
+  (list 0 1 -1 2 -2 (expt 2 70) (- (expt 2 70)) 1/3 -1/3 3/2
+	0f0 -0f0 1f0 -1f0 2f0 -2f0 0.5f0 -1.5f0
+	0d0 -0d0 1d0 -1d0 2d0 -2d0 0.5d0 -1.5d0
+	ext:single-float-positive-infinity ext:single-float-negative-infinity
+	ext:double-float-positive-infinity ext:double-float-negative-infinity
+	(kernel:make-single-float #x7fc00000)
+	(kernel:make-double-float #x7ff80000 0)
+	#+double-double 0w0 #+double-double -0w0
+	#+double-double 2w0 #+double-double -1.5w0
+	#c(0 1) #c(-2 3) #c(1/2 1/3)
+	#c(0f0 1f0) #c(1.5f0 -2f0)
+	#c(0d0 1d0) #c(1.5d0 -2d0)
+	#+double-double #c(0w0 1w0) #+double-double #c(1.5w0 -2w0)))
+
+(defparameter *expt-real-powers*
+  (list 0 1 -1 2 -2 3 -3 5 1/2 -1/2 3/2
+	0f0 1f0 -1f0 2f0 -2f0 0.5f0 -0.5f0 2.5f0
+	0d0 1d0 -1d0 2d0 -2d0 0.5d0 -0.5d0 2.5d0
+	#+double-double 1w0 #+double-double -1w0
+	#+double-double 2w0 #+double-double 0.5w0))
+
+(defun expt-sample-type (x)
+  (etypecase x
+    (fixnum 'fixnum)
+    (bignum 'bignum)
+    (ratio 'ratio)
+    (single-float 'single-float)
+    (double-float 'double-float)
+    #+double-double
+    (ext:double-double-float 'ext:double-double-float)
+    ((complex rational) '(complex rational))
+    ((complex single-float) '(complex single-float))
+    ((complex double-float) '(complex double-float))
+    #+double-double
+    ((complex ext:double-double-float) '(complex ext:double-double-float))))
+
+(defun expt-outcome (fn &rest args)
+  ;; Return the value of FN applied to ARGS, or the type of the error
+  ;; it signals.
+  (handler-case
+      (ext:with-float-traps-masked (:overflow :underflow :inexact
+				    :invalid :divide-by-zero)
+	(apply fn args))
+    (error (c)
+      (type-of c))))
+
+(define-test expt.compiled-matches-interpreted
+  ;; For each type of base and each constant real power, a compiled
+  ;; call with the base type declared must return the same thing as
+  ;; the full call.  This checks the deftransforms for EXPT, including
+  ;; the ones for powers of 0 and +-1, against EXPT itself.  Infinite
+  ;; and NaN bases are included; traps are masked, so they're compared
+  ;; by value.
+  (let ((groups (make-hash-table :test 'equal))
+	(*compile-print* nil))
+    (dolist (base *expt-bases*)
+      (push base (gethash (expt-sample-type base) groups)))
+    (maphash
+     #'(lambda (type bases)
+	 (dolist (power *expt-real-powers*)
+	   (let ((compiled (compile nil `(lambda (b)
+					   (declare (type ,type b))
+					   (expt b ,power)))))
+	     (dolist (base bases)
+	       (assert-eql (expt-outcome #'expt base power)
+			   (expt-outcome compiled base)
+			   base power)))))
+     groups)))
+
+(defun expt-expected-type (base power)
+  ;; The type of (EXPT BASE POWER) required by CLHS 12.1.4.4 for a
+  ;; positive or complex BASE.
+  (let* ((parts (list (realpart base) (imagpart base)
+		      (realpart power) (imagpart power)))
+	 (precision
+	   (cond #+double-double
+		 ((some #'(lambda (x) (typep x 'ext:double-double-float)) parts)
+		  'ext:double-double-float)
+		 ((some #'(lambda (x) (typep x 'double-float)) parts)
+		  'double-float)
+		 ((or (some #'floatp parts)
+		      (not (integerp power)))
+		  'single-float))))
+    (cond ((null precision)
+	   (if (complexp base) '(complex rational) 'rational))
+	  ((or (complexp base) (complexp power))
+	   `(complex ,precision))
+	  (t
+	   precision))))
+
+(define-test expt.contagion
+  ;; Bases are positive or complex, and powers are not special values
+  ;; for EXPT-XFRM, so the result type depends only on contagion.
+  (dolist (base (list 3 (expt 2 70) 3/2 1.5f0 1.5d0
+		      #+double-double 1.5w0
+		      #c(1 2) #c(1.5f0 0.5f0) #c(1.5d0 0.5d0)
+		      #+double-double #c(1.5w0 0.5w0)))
+    (dolist (power (list 5 5/3 2.5f0 2.5d0
+			 #+double-double 2.5w0
+			 #c(1 2) #c(1.5f0 0.5f0) #c(1.5d0 0.5d0)
+			 #+double-double #c(1.5w0 0.5w0)))
+      (let ((result (expt-outcome #'expt base power))
+	    (expected (expt-expected-type base power)))
+	(assert-true (typep result expected)
+		     base power result expected)))))
+
+(define-test expt.nan
+  ;; A quiet NaN argument returns a NaN without signaling, even with
+  ;; traps enabled.
+  (let ((nan (kernel:make-double-float #x7ff80000 0)))
+    (assert-true (ext:float-nan-p (expt nan 1.5d0)))
+    (assert-true (ext:float-nan-p (expt nan -1.5d0)))
+    (assert-true (ext:float-nan-p (expt 2d0 nan)))
+    (assert-true (ext:float-nan-p (expt -2d0 nan)))
+    (assert-true (ext:float-nan-p (expt 1d0 nan)))
+    ;; x^0 = 1, even for a NaN x.  A tiny rational power underflows
+    ;; to 0 when coerced.
+    (assert-eql 1d0 (expt nan (/ (expt 10 400))))))
+
+(define-test expt.one-to-infinity
+  ;; +-1^+-inf signals invalid, or returns a NaN if invalid is masked.
+  (dolist (base '(1d0 -1d0 1 -1))
+    (dolist (power (list ext:double-float-positive-infinity
+			 ext:double-float-negative-infinity))
+      (assert-error 'floating-point-invalid-operation
+		    (expt base power)
+		    base power)
+      (assert-true (ext:float-nan-p
+		    (ext:with-float-traps-masked (:invalid)
+		      (expt base power)))
+		   base power))))
+
+(define-test expt.negative-zero
+  (assert-eql 0d0 (expt -0d0 1.5d0))
+  (assert-eql -0d0 (expt -0d0 5d0))
+  (assert-eql 0d0 (expt -0d0 4d0))
+  (assert-error 'division-by-zero (expt -0d0 -5d0))
+  (assert-error 'division-by-zero (expt -0d0 -1.5d0))
+  (ext:with-float-traps-masked (:divide-by-zero)
+    (assert-eql ext:double-float-negative-infinity (expt -0d0 -5d0))
+    (assert-eql ext:double-float-positive-infinity (expt -0d0 -1.5d0))))
+
+(define-test expt.negative-base
+  ;; Integer powers use the parity of the power.
+  (assert-eql 16d0 (expt -2d0 4d0))
+  (assert-eql -32d0 (expt -2d0 5d0))
+  ;; Negative infinity gives a real result.
+  (assert-eql ext:double-float-positive-infinity
+	      (expt ext:double-float-negative-infinity 1.5d0))
+  ;; Non-integer powers give a complex result whose phase is computed
+  ;; from the power mod 2, so it stays accurate for large powers.
+  (let ((z (expt -4d0 2.5d0)))
+    (assert-eql 32d0 (imagpart z) z)
+    (assert-true (< (abs (realpart z)) 1d-14) z))
+  (let ((z (expt -1d0 1099511627776.5d0)))
+    (assert-eql 1d0 (imagpart z) z)
+    (assert-true (< (abs (realpart z)) 1d-15) z)))
