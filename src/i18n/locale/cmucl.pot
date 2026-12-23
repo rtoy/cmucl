@@ -4925,6 +4925,32 @@ msgid "Return true if the float X is a signaling NaN (Not a Number)."
 msgstr ""
 
 #: src/code/float.lisp
+msgid ""
+"Return true if the float X is finite, that is, zero, denormalized, or\n"
+"  normal."
+msgstr ""
+
+#: src/code/float.lisp
+msgid ""
+"Return true if the float X is normal, that is, not zero, denormalized,\n"
+"  infinite, or a NaN."
+msgstr ""
+
+#: src/code/float.lisp
+msgid ""
+"Return true if the float X is subnormal.  This is the same as\n"
+"  FLOAT-DENORMALIZED-P."
+msgstr ""
+
+#: src/code/float.lisp
+msgid ""
+"Return the IEEE 754 class of the float X as one of the keywords\n"
+"  :SIGNALING-NAN, :QUIET-NAN, :NEGATIVE-INFINITY, :NEGATIVE-NORMAL,\n"
+"  :NEGATIVE-SUBNORMAL, :NEGATIVE-ZERO, :POSITIVE-ZERO,\n"
+"  :POSITIVE-SUBNORMAL, :POSITIVE-NORMAL, or :POSITIVE-INFINITY."
+msgstr ""
+
+#: src/code/float.lisp
 msgid "Deprecated.  Use FLOAT-SIGNALING-NAN-P instead."
 msgstr ""
 

@@ -58,7 +58,8 @@
 	  double-float-negative-infinity long-float-negative-infinity
 	  set-floating-point-modes float-denormalized-p float-nan-p
 	  float-trapping-nan-p float-infinity-p
-	  float-signaling-nan-p))
+	  float-signaling-nan-p float-finite-p float-normal-p
+	  float-subnormal-p float-class))
 
 #+double-double
 (export '(least-positive-normalized-double-double-float
@@ -286,7 +287,7 @@
 ;;;; Float predicates and environment query:
 
 (declaim (maybe-inline float-denormalized-p float-infinity-p float-nan-p
-			 float-signaling-nan-p))
+			 float-signaling-nan-p float-finite-p float-normal-p))
 
 ;;; FLOAT-DENORMALIZED-P  --  Public
 ;;;
@@ -357,15 +358,99 @@
 
   (frob float-signaling-nan-p
     "Return true if the float X is a signaling NaN (Not a Number)."
-    (zerop (logand (ldb vm:single-float-significand-byte bits)
-		   vm:single-float-trapping-nan-bit))
-    (zerop (logand (ldb vm:double-float-significand-byte hi)
-		   vm:double-float-trapping-nan-bit))
+    (let ((sig (ldb vm:single-float-significand-byte bits)))
+      (and (not (zerop sig))
+	   (zerop (logand sig vm:single-float-trapping-nan-bit))))
+    (let ((sig (ldb vm:double-float-significand-byte hi)))
+      (and (or (not (zerop sig))
+	       (not (zerop lo)))
+	   (zerop (logand sig vm:double-float-trapping-nan-bit))))
     #+(and long-float x86)
-    (zerop (logand (ldb vm:long-float-significand-byte hi)
-		   vm:long-float-trapping-nan-bit))
+    (let ((sig (ldb vm:long-float-significand-byte hi)))
+      (and (or (not (zerop sig))
+	       (not (zerop lo)))
+	   (zerop (logand sig vm:long-float-trapping-nan-bit))))
     #+double-double
     (float-signaling-nan-p (double-double-hi x))))
+
+;;; FLOAT-FINITE-P  --  Public
+;;;
+(defun float-finite-p (x)
+  "Return true if the float X is finite, that is, zero, denormalized, or
+  normal."
+  (number-dispatch ((x float))
+    ((single-float)
+     (<= (ldb vm:single-float-exponent-byte (single-float-bits x))
+	 vm:single-float-normal-exponent-max))
+    ((double-float)
+     (<= (ldb vm:double-float-exponent-byte (double-float-high-bits x))
+	 vm:double-float-normal-exponent-max))
+    #+(and long-float x86)
+    ((long-float)
+     (<= (ldb vm:long-float-exponent-byte (long-float-exp-bits x))
+	 vm:long-float-normal-exponent-max))
+    #+double-double
+    ((double-double-float)
+     (float-finite-p (double-double-hi x)))))
+
+;;; FLOAT-NORMAL-P  --  Public
+;;;
+(defun float-normal-p (x)
+  "Return true if the float X is normal, that is, not zero, denormalized,
+  infinite, or a NaN."
+  (number-dispatch ((x float))
+    ((single-float)
+     (<= vm:single-float-normal-exponent-min
+	 (ldb vm:single-float-exponent-byte (single-float-bits x))
+	 vm:single-float-normal-exponent-max))
+    ((double-float)
+     (<= vm:double-float-normal-exponent-min
+	 (ldb vm:double-float-exponent-byte (double-float-high-bits x))
+	 vm:double-float-normal-exponent-max))
+    #+(and long-float x86)
+    ((long-float)
+     (<= vm:long-float-normal-exponent-min
+	 (ldb vm:long-float-exponent-byte (long-float-exp-bits x))
+	 vm:long-float-normal-exponent-max))
+    #+double-double
+    ((double-double-float)
+     (float-normal-p (double-double-hi x)))))
+
+;;; FLOAT-SUBNORMAL-P  --  Public
+;;;
+(declaim (inline float-subnormal-p))
+(defun float-subnormal-p (x)
+  "Return true if the float X is subnormal.  This is the same as
+  FLOAT-DENORMALIZED-P."
+  (float-denormalized-p x))
+
+;;; FLOAT-CLASS  --  Public
+;;;
+(defun float-class (x)
+  "Return the IEEE 754 class of the float X as one of the keywords
+  :SIGNALING-NAN, :QUIET-NAN, :NEGATIVE-INFINITY, :NEGATIVE-NORMAL,
+  :NEGATIVE-SUBNORMAL, :NEGATIVE-ZERO, :POSITIVE-ZERO,
+  :POSITIVE-SUBNORMAL, :POSITIVE-NORMAL, or :POSITIVE-INFINITY."
+  (declare (float x))
+  #+double-double
+  (when (typep x 'double-double-float)
+    (return-from float-class (float-class (double-double-hi x))))
+  (let ((minusp (minusp (float-sign x))))
+    (cond ((float-nan-p x)
+	   (if (float-signaling-nan-p x)
+	       :signaling-nan :quiet-nan))
+	  ((float-infinity-p x)
+	   (if minusp
+	       :negative-infinity :positive-infinity))
+	  ((zerop x)
+	   (if minusp
+	       :negative-zero :positive-zero))
+	  ((float-denormalized-p x)
+	   (if minusp
+	       :negative-subnormal :positive-subnormal))
+	  (t
+	   (if minusp
+	       :negative-normal :positive-normal)))))
 
 (declaim (inline float-trapping-nan-p))
 (defun float-trapping-nan-p (x)

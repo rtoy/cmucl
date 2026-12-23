@@ -1026,3 +1026,89 @@
 	 (r (kernel::float-ratio-float x 'double-float)))
     (assert-equal #x00100000 (kernel:double-float-high-bits r) x)
     (assert-equal 0 (kernel:double-float-low-bits r) x)))
+
+(define-test issue.764.float-signaling-nan-p
+    (:tag :issues)
+  ;; Infinities are not NaNs, signaling or otherwise.
+  (assert-false (ext:float-signaling-nan-p ext:single-float-positive-infinity))
+  (assert-false (ext:float-signaling-nan-p ext:single-float-negative-infinity))
+  (assert-false (ext:float-signaling-nan-p ext:double-float-positive-infinity))
+  (assert-false (ext:float-signaling-nan-p ext:double-float-negative-infinity))
+  (assert-true (ext:float-signaling-nan-p (kernel:make-single-float #x7f800001)))
+  (assert-true (ext:float-signaling-nan-p (kernel:make-double-float #x7ff00000 1)))
+  ;; A NaN whose only nonzero significand bits are in the low word.
+  (assert-true (ext:float-signaling-nan-p (kernel:make-double-float #x7ff00000 #x80000000)))
+  (assert-false (ext:float-signaling-nan-p (kernel:make-single-float #x7fc00000)))
+  (assert-false (ext:float-signaling-nan-p (kernel:make-double-float #x7ff80000 0))))
+
+(define-test issue.764.float-finite-p
+    (:tag :issues)
+  (dolist (x (list 0f0 -0f0 1f0 least-positive-single-float
+		   most-positive-single-float most-negative-single-float
+		   0d0 -0d0 1d0 least-positive-double-float
+		   most-positive-double-float most-negative-double-float))
+    (assert-true (ext:float-finite-p x) x))
+  (dolist (x (list ext:single-float-positive-infinity
+		   ext:single-float-negative-infinity
+		   ext:double-float-positive-infinity
+		   ext:double-float-negative-infinity
+		   (kernel:make-single-float #x7fc00000)
+		   (kernel:make-single-float #x7f800001)
+		   (kernel:make-double-float #x7ff80000 0)
+		   (kernel:make-double-float #x7ff00000 1)))
+    (assert-false (ext:float-finite-p x) x)))
+
+(define-test issue.764.float-normal-p
+    (:tag :issues)
+  (dolist (x (list 1f0 -1f0 least-positive-normalized-single-float
+		   most-positive-single-float
+		   1d0 -1d0 least-positive-normalized-double-float
+		   most-positive-double-float))
+    (assert-true (ext:float-normal-p x) x))
+  (dolist (x (list 0f0 -0f0 least-positive-single-float
+		   (kernel:make-single-float #x007fffff)
+		   0d0 -0d0 least-positive-double-float
+		   (kernel:make-double-float #x000fffff #xffffffff)
+		   ext:single-float-positive-infinity
+		   ext:double-float-negative-infinity
+		   (kernel:make-single-float #x7fc00000)
+		   (kernel:make-double-float #x7ff80000 0)))
+    (assert-false (ext:float-normal-p x) x)))
+
+(define-test issue.764.float-subnormal-p
+    (:tag :issues)
+  (dolist (x (list least-positive-single-float least-negative-single-float
+		   (kernel:make-single-float #x007fffff)
+		   least-positive-double-float least-negative-double-float))
+    (assert-true (ext:float-subnormal-p x) x))
+  (dolist (x (list 0f0 -0f0 1f0 least-positive-normalized-single-float
+		   0d0 -0d0 1d0 least-positive-normalized-double-float
+		   ext:double-float-positive-infinity
+		   (kernel:make-double-float #x7ff80000 0)))
+    (assert-false (ext:float-subnormal-p x) x)))
+
+(define-test issue.764.float-class
+    (:tag :issues)
+  (dolist (case (list (list (kernel:make-single-float #x7f800001) :signaling-nan)
+		      (list (kernel:make-double-float #x7ff00000 1) :signaling-nan)
+		      (list (kernel:make-single-float #x7fc00000) :quiet-nan)
+		      (list (kernel:make-double-float #x-80000 0) :quiet-nan)
+		      (list ext:single-float-negative-infinity :negative-infinity)
+		      (list ext:double-float-negative-infinity :negative-infinity)
+		      (list -1f0 :negative-normal)
+		      (list most-negative-double-float :negative-normal)
+		      (list least-negative-single-float :negative-subnormal)
+		      (list least-negative-double-float :negative-subnormal)
+		      (list -0f0 :negative-zero)
+		      (list -0d0 :negative-zero)
+		      (list 0f0 :positive-zero)
+		      (list 0d0 :positive-zero)
+		      (list least-positive-single-float :positive-subnormal)
+		      (list least-positive-double-float :positive-subnormal)
+		      (list least-positive-normalized-single-float :positive-normal)
+		      (list 1d0 :positive-normal)
+		      (list ext:single-float-positive-infinity :positive-infinity)
+		      (list ext:double-float-positive-infinity :positive-infinity)))
+    (destructuring-bind (x class)
+	case
+      (assert-eq class (ext:float-class x) x))))
