@@ -423,11 +423,11 @@
 	((csubtypep (continuation-type ex)
 		    (specifier-type `(integer #.(- vm:single-float-normal-exponent-min
 						   vm:single-float-bias
-						   vm:single-float-digits)
+						   1)
 					      #.(- vm:single-float-normal-exponent-max
 						   vm:single-float-bias
 						   1))))
-	 ;; The exponent is such that 2^ex will fit in a single-float.
+	 ;; The exponent is such that 2^ex is a normal single-float.
 	 ;; Thus, scale-float can be done multiplying by a suitable
 	 ;; constant.
 	 `(* f (kernel:make-single-float (dpb (+ ex (1+ vm:single-float-bias))
@@ -445,11 +445,11 @@
 	((csubtypep (continuation-type ex)
 		    (specifier-type `(integer #.(- vm:double-float-normal-exponent-min
 						   vm:double-float-bias
-						   vm:double-float-digits)
+						   1)
 					      #.(- vm:double-float-normal-exponent-max
 						   vm:double-float-bias
 						   1))))
-	 ;; The exponent is such that 2^ex will fit in a double-float.
+	 ;; The exponent is such that 2^ex is a normal double-float.
 	 ;; Thus, scale-float can be done multiplying by a suitable
 	 ;; constant.
 	 `(* f (kernel:make-double-float (dpb (+ ex (1+ vm:double-float-bias))

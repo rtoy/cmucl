@@ -1026,3 +1026,20 @@
 	 (r (kernel::float-ratio-float x 'double-float)))
     (assert-equal #x00100000 (kernel:double-float-high-bits r) x)
     (assert-equal 0 (kernel:double-float-low-bits r) x)))
+
+
+;; Issue #767
+(defun scale-float-deftransform.subnormal-scale
+    (:tag :issues)
+  ;; The scale factor -140 is a single-float subnormal which was
+  ;; computed incorrectly in the deftransform.
+  (assert-equal 7.174648e-43
+		(funcall (compile nil '(lambda (x n)
+					(declare (single-float x) (type (integer -149 0) n))
+					(scale-float x n)))
+			 1f0 -140))
+  (assert-equal 8.094771541462983d-320
+		(funcall (compile nil '(lambda (x n)
+					(declare (double-float x) (type (integer -1074 0) n))
+					(scale-float x n)))
+			 1d0 -1060)))
