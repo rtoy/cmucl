@@ -1,6 +1,9 @@
 # -*- Mode: makefile -*-
 CPPFLAGS = -I. -I$(PATH1)
 
+# Use openlibm for special functions.
+MATH_LIB = openlibm
+
 # For Mac OS X 10.2, gcc3 is appropriate.  For 10.4, gcc (gcc 4.0) is ok.  But
 # this means -traditional is needed because gcc 4 seems to handle '##'
 # differently from gcc-3.3.  I (rtoy) don't know which is right, but I

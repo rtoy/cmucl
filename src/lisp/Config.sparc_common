@@ -50,3 +50,8 @@ DEPEND=$(CC)
 OS_SRC = solaris-os.c os-common.c elf.c
 OS_LIBS= -lsocket -lnsl -ldl -lrt
 EXEC_FINAL_OBJ = exec-final.o
+
+# Use GNU msgfmt which is called gmsgfmt on Solaris.
+MSGFMT = gmsgfmt
+# Use GNU diff which is called gdiff.
+DIFF = gdiff

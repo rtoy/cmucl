@@ -20,7 +20,7 @@
      :hash-new
      :random-xoroshiro			; RNG generator
      :cmu				; Announce this is CMUCL
-     :cmu20 :cmu20a			; Current version identifier
+     :cmu21 :cmu21f			; Current version identifier
      :modular-arith			; Modular arithmetic
      :double-double			; Double-double float support
      )
@@ -36,6 +36,7 @@
      :pentium
      :long-float
      :new-random
+     :random-mt19937
      :small))
 
 ;;; May need to add some symbols to *features* and

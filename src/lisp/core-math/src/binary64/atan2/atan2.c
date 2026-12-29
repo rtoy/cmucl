@@ -24,14 +24,22 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
+/* References:
+   [1] Bounds on Runs of Zeros and Ones for Algebraic Functions
+       Tomás Lang, Jean-Michel Muller
+       IEEE Symposium on Computer Arithmetic 2001
+*/
+
 /* This implementation was possible with the help of Silviu-Ioan Filip,
    who designed the code to generate a rational approximation of atan(z)
    over (0,1). See comments before P[] and Q[] below. */
 
-#include <fenv.h>
+#include <fenv.h> // for fenv_t, feholdexcept, fetestexcept, ...
 #include <stdio.h> // needed in case of correct rounding failure
 #include <stdint.h>
+#ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
+#endif
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -263,6 +271,26 @@ atan2_accurate (double y, double x)
         return res;
       }
     }
+
+  /* Check for worst-cases with tiny y/x, for example
+     y,x=0x1.8000000000003p-51,0x1.0000000000003p+0 has 151 identical bits after the
+     round bit.
+     For |t| <= 0x1.250bfe1b082f4p-52, we have |atan(t)-t| < 2^-53*ulp(t),
+     which means atan(t) is at distance at most 2^-53*ulp from t.
+     From [1], we know that the maximal number of identical bits in y/x is n-1
+     for n-bit numbers y and x, thus 52 for binary64 (assuming y/x is inexact),
+     which means that y/x is at distance at least 2^-53*ulp from a binary64 number
+     (since t is tiny, atan(t) cannot be near the middle of two binary64 numbers).
+     We conclude there is rounding boundary between t and atan(t), thus the correct
+     rounding of atan2(y,x) is the rounding of y/x.
+  */
+#if 0
+  if (corr != 0 && x > 0 && __builtin_fabs (t) <= 0x1.250bfe1b082f4p-52)
+  {
+    feupdateenv(&env);
+    return t;
+  }
+#endif
 
   int inv = __builtin_fabs (y) > __builtin_fabs (x);
   tint_t z[1], p[1], q[1];
@@ -526,7 +554,7 @@ double cr_atan2 (double y0, double x0){
   double fl = f2[jt][0]*__builtin_copysign(1,sgn.f);
   fh += O[kw][0];
   fl += O[kw][1];
-  if(__builtin_expect(x<0x1p-968, 0)){x *= 0x1p968; y *= 0x1p968;}
+  if(__builtin_expect(x<0x1p-920, 0)){x *= 0x1p920; y *= 0x1p920;}
   if(__builtin_expect(x>0x1p1022, 0)){
     if(__builtin_expect(jt != 0,1)){
       x *= 0x1p-1; y *= 0x1p-1;

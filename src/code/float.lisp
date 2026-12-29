@@ -887,7 +887,7 @@
 (defun scale-float-maybe-underflow (x exp)
   (declare (type (or single-float double-float) x)
 	   (fixnum exp))
-  (multiple-value-bind (sig old-exp)
+  (multiple-value-bind (sig old-exp float-sign)
       (integer-decode-float x)
     (let* ((digits (float-digits x))
 	   (1+digits (1+ digits))
@@ -895,7 +895,7 @@
 		       (etypecase x
 			 (single-float vm:single-float-bias)
 			 (double-float vm:double-float-bias))))
-	   (sign (if (minusp (float-sign x)) 1 0)))
+	   (sign (if (minusp float-sign) 1 0)))
       (cond
 	((< new-exp
 	    (etypecase x
@@ -1142,7 +1142,11 @@
 	   (den-len (integer-length den))
 	   (delta (- den-len num-len))
 	   (shift (1+ (the fixnum (+ delta digits))))
-	   (shifted-num (ash num shift)))
+	   (shifted-num (ash num shift))
+	   ;; Sticky bit: true if nonzero bits were shifted out of
+	   ;; NUM.
+	   (sticky (and (minusp shift)
+			(not (zerop (ldb (byte (- shift) 0) num))))))
       (declare (fixnum delta shift))
       (decf scale delta)
       (labels ((float-and-scale (bits)
@@ -1233,6 +1237,8 @@
 	(loop
 	  (multiple-value-bind (fraction-and-guard rem)
 			       (truncate shifted-num den)
+	    (when sticky
+	      (setf rem 1))
 	    (let ((extra (- (integer-length fraction-and-guard) digits)))
 	      (declare (fixnum extra))
 	      (cond ((/= extra 1)
@@ -1267,6 +1273,8 @@
 						  excess)))
 			     (declare (type unsigned-byte mantissa))
 			     (denormal-from-bits mantissa excess)))))))))
+	    (when (oddp shifted-num)
+	      (setf sticky t))
 	    (setq shifted-num (ash shifted-num -1))
 	    (incf scale)))))))
 
