@@ -1026,3 +1026,16 @@
 	 (r (kernel::float-ratio-float x 'double-float)))
     (assert-equal #x00100000 (kernel:double-float-high-bits r) x)
     (assert-equal 0 (kernel:double-float-low-bits r) x)))
+
+
+(define-test scale-float.big-exponent
+    (:tag :issues)
+  ;; These should silently underflow instead of signaling a type error
+  ;; in scale-single-float/scale-double-float.
+  (assert-equal 0f0 (scale-float 1f0 (- (expt 2 50))))
+  (assert-equal 0d0 (scale-float 1d0 (- (expt 2 50))))
+  ;; Likewise, these should overflow instead of a type error
+  (assert-error 'floating-point-overflow
+		(scale-float 1f0 (expt 2 50)))
+  (assert-error 'floating-point-overflow
+		(scale-float 1d0 (expt 2 50))))

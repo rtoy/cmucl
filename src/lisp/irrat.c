@@ -626,6 +626,16 @@ lisp_expm1f(float x)
 #endif
 }
 
+float
+lisp_scalbnf(float x, int n)
+{
+
+    /* Signal overflow if x is infinity, for an value of n. */
+    MAYBE_SIGNAL_OVERFLOW(x);
+
+    return scalbnf(x, n);
+}
+
 void
 lisp_sincosf(float x, float *s, float *c)
 {

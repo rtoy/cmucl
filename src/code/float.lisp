@@ -884,6 +884,7 @@
 ;;;    Handle float scaling where the X is denormalized or the result is
 ;;; denormalized or underflows to 0.
 ;;;
+#+nil
 (defun scale-float-maybe-underflow (x exp)
   (declare (type (or single-float double-float) x)
 	   (fixnum exp))
@@ -973,6 +974,7 @@
 ;;;    Scale a single or double float, calling the correct over/underflow
 ;;; functions.
 ;;;
+#+nil
 (defun scale-single-float (x exp)
   (declare (single-float x) (fixnum exp))
   (let* ((bits (single-float-bits x))
@@ -988,8 +990,15 @@
       (scale-float-maybe-overflow x exp))
      (t
       (make-single-float (dpb new-exp vm:single-float-exponent-byte bits))))))
+
+(defun scale-single-float (x exp)
+  (declare (single-float x)
+	   (fixnum exp))
+  (%scalbnf x exp))
+
 ;;;
 (declaim (maybe-inline scale-double-float))
+#+nil
 (defun scale-double-float (x exp)
   (declare (double-float x) (fixnum exp))
   (let* ((hi (double-float-high-bits x))
@@ -1007,6 +1016,11 @@
      (t
       (make-double-float (dpb new-exp vm:double-float-exponent-byte hi)
 			 lo)))))
+
+(defun scale-double-float (x exp)
+  (declare (double-float x)
+	   (fixnum exp))
+  (%scalbn x exp))
 
 #+(and x86 long-float)
 (defun scale-long-float (x exp)
@@ -1028,17 +1042,23 @@
 (defun scale-float (f ex)
   "Returns the value (* f (expt (float 2 f) ex)), but with no unnecessary loss
   of precision or overflow."
-  (number-dispatch ((f float))
-    ((single-float)
-     (scale-single-float f ex))
-    ((double-float)
-     (scale-double-float f ex))
-    #+long-float
-    ((long-float)
-     (scale-long-float f ex))
-    #+double-double
-    ((double-double-float)
-     (scale-double-double-float f ex))))
+  (flet ((clamp (exp)
+	   ;; Clamp exp to be a fixnum.  Anything larger would cause
+	   ;; an underflow or overflow the same as most-positive- or
+	   ;; most-negative-fixnum.
+	   (max (min exp most-positive-fixnum)
+		most-negative-fixnum)))
+    (number-dispatch ((f float))
+      ((single-float)
+       (scale-single-float f (clamp ex)))
+      ((double-float)
+       (scale-double-float f (clamp ex)))
+      #+long-float
+      ((long-float)
+       (scale-long-float f (clamp ex)))
+      #+double-double
+      ((double-double-float)
+       (scale-double-double-float f (clamp ex))))))
 
 
 ;;;; Converting to/from floats:

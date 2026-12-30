@@ -125,10 +125,14 @@
 (def-math-rtn ("lisp_log1p" %log1p) 1)
 (def-math-rtn ("lisp_expm1" %expm1) 1)
 
-(declaim (inline %scalbn))
-(export '%scalbn)
+(declaim (inline %scalbn %scalbnf))
+(export '(%scalbn %scalbnf))
 (alien:def-alien-routine ("lisp_scalbn" %scalbn) c-call:double
   (x double-float)
+  (n c-call:int))
+
+(alien:def-alien-routine ("lisp_scalbnf" %scalbnf) single-float
+  (x single-float)
   (n c-call:int))
 
 ;; These are needed for use by byte-compiled files.  But don't use

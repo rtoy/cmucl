@@ -158,7 +158,7 @@
 	  (compile nil
 		   (lambda (x n)
 		     (declare (single-float x)
-			      (type (integer -149 127) n))
+			      (type (integer -126 127) n))
 		     (scale-float x n))))
 	(scale
 	  (compile nil
@@ -167,27 +167,29 @@
 			      (type (signed-byte 32) n))
 		     (scale-float x n)))))
     ;; If the deftransform for scale-float was applied, (scale-float
-    ;; most-positive-single-float 2) is done as a multiplication which
-    ;; will overflow.  The operation will be '*.  If the deftransform
-    ;; was not applied, the overflow will still be signaled, but the
-    ;; operation will be 'scale-float.
-    (assert-eql '*
-		(handler-case 
-		    (funcall xfrm-scale most-positive-single-float 2)
-		  (arithmetic-error (c)
-	            (arithmetic-error-operation c))))
-    (assert-eql 'scale-float
-		(handler-case
-		    (funcall scale most-positive-single-float 2)
-		  (arithmetic-error (c)
-		    (arithmetic-error-operation c))))))
+    ;; most-positive-single-float 2) is done as a multiplication by 4
+    ;; which will overflow, so 4 is one of the operands.  If the
+    ;; deftransform was not applied, the overflow will still be
+    ;; signaled, but from %scalbn, with other operands.
+    (assert-true (member 4f0
+			 (handler-case 
+			     (funcall xfrm-scale most-positive-single-float 2)
+			   (arithmetic-error (c)
+			     (arithmetic-error-operands c)))))
+    (assert-error 'floating-point-overflow
+		  (funcall scale most-positive-single-float 2))
+    (assert-false (member 4f0
+			  (handler-case
+			      (funcall scale most-positive-single-float 2)
+			    (arithmetic-error (c)
+			      (arithmetic-error-operands c)))))))
 
 (define-test scale-float-transform.double
   (let ((xfrm-scale
 	  (compile nil
 		   (lambda (x n)
 		     (declare (double-float x)
-			      (type (integer -1074 1023) n))
+			      (type (integer -1022 1023) n))
 		     (scale-float x n))))
 	(scale
 	  (compile nil
@@ -196,17 +198,19 @@
 			      (type (signed-byte 32) n))
 		     (scale-float x n)))))
     ;; If the deftransform for scale-float was applied, (scale-float
-    ;; most-positive-double-float 2) is done as a multiplication which
-    ;; will overflow.  The operation will be '*.  If the deftransform
-    ;; was not applied, the overflow will still be signaled, but the
-    ;; operation will be 'scale-float.
-    (assert-eql '*
-		(handler-case 
-		    (funcall xfrm-scale most-positive-double-float 2)
-		  (arithmetic-error (c)
-	            (arithmetic-error-operation c))))
-    (assert-eql 'scale-float
-		(handler-case
-		    (funcall scale most-positive-double-float 2)
-		  (arithmetic-error (c)
-		    (arithmetic-error-operation c))))))
+    ;; most-positive-double-float 2) is done as a multiplication by 4
+    ;; which will overflow, so 4 is one of the operands.  If the
+    ;; deftransform was not applied, the overflow will still be
+    ;; signaled, but from %scalbn, with other operands.
+    (assert-true (member 4d0
+			 (handler-case 
+			     (funcall xfrm-scale most-positive-double-float 2)
+			   (arithmetic-error (c)
+			     (arithmetic-error-operands c)))))
+    (assert-error 'floating-point-overflow
+		  (funcall scale most-positive-double-float 2))
+    (assert-false (member 4d0
+			  (handler-case
+			      (funcall scale most-positive-double-float 2)
+			    (arithmetic-error (c)
+			      (arithmetic-error-operands c)))))))

@@ -42,6 +42,9 @@ CPPFLAGS += -I $(PATH1)/$(OPENLIBM_DIR) -DOPENLIBM_USE_HOST_MATH_H
 # or not.
 REM_PIO2 = $(OPENLIBM_DIR)/k_rem_pio2.c
 
+SCALBN = $(OPENLIBM_DIR)/s_scalbn.c \
+	 $(OPENLIBM_DIR)/s_scalbnf.c
+
 # openlibm sources
 OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/e_acos.c \
@@ -67,7 +70,6 @@ OPENLIBM_DOUBLE = \
 	$(OPENLIBM_DIR)/s_cos.c \
 	$(OPENLIBM_DIR)/s_expm1.c \
 	$(OPENLIBM_DIR)/s_log1p.c \
-	$(OPENLIBM_DIR)/s_scalbn.c \
 	$(OPENLIBM_DIR)/s_sin.c \
 	$(OPENLIBM_DIR)/s_sincos.c \
 	$(OPENLIBM_DIR)/s_tan.c \
@@ -157,6 +159,7 @@ SRCS = lisp.c coreparse.c alloc.c monitor.c print.c interr.c \
 	runprog.c time.c case-mapping.c exec-init.c \
 	irrat.c \
 	$(REM_PIO2) \
+	$(SCALBN) \
 	$(MATH_SRCS) \
 	${FDLIBM} ${ARCH_SRC} ${ASSEM_SRC} ${OS_SRC} ${GC_SRC}
 
