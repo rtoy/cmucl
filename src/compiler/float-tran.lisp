@@ -413,6 +413,11 @@
 (deftransform integer-decode-float ((x) (double-float) * :when :both)
   '(integer-decode-double-float x))
 
+;; Transform `(scale-float f ex)` to a multiplication by 2^ex when
+;; it's known at compile time that 2^ex is a normal float.
+;;
+;; We don't want to do this if 2^ex is a subnormal because multiplying
+;; by a subnormal would raise the denormnal-operand exception on x86.
 (deftransform scale-float ((f ex) (single-float *) * :when :both)
   (cond ((and (backend-featurep :x86)
 	      (not (backend-featurep :sse2))
@@ -427,9 +432,6 @@
 					      #.(- vm:single-float-normal-exponent-max
 						   vm:single-float-bias
 						   1))))
-	 ;; The exponent is such that 2^ex is a normal single-float.
-	 ;; Thus, scale-float can be done multiplying by a suitable
-	 ;; constant.
 	 `(* f (kernel:make-single-float (dpb (+ ex (1+ vm:single-float-bias))
 					      vm:single-float-exponent-byte
 					      (kernel:single-float-bits 1f0)))))
@@ -449,9 +451,6 @@
 					      #.(- vm:double-float-normal-exponent-max
 						   vm:double-float-bias
 						   1))))
-	 ;; The exponent is such that 2^ex is a normal double-float.
-	 ;; Thus, scale-float can be done multiplying by a suitable
-	 ;; constant.
 	 `(* f (kernel:make-double-float (dpb (+ ex (1+ vm:double-float-bias))
 					      vm:double-float-exponent-byte
 					      (kernel::double-float-bits 1d0))
