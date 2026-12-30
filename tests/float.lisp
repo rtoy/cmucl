@@ -1068,6 +1068,48 @@
   (assert-eql 0w0 (ftruncate 0.7w0))
   (assert-eql -1w0 (ftruncate -1.5w0)))
 
+(define-test ffloor.signed-zero
+    (:tag :issues)
+  ;; Check that FFLOOR returns a signed zero.
+  (assert-eql -0d0 (ffloor -0d0))
+  (assert-eql -1d0 (ffloor -0.3d0))
+  (assert-eql 0d0 (ffloor 0.3d0))
+  (assert-eql 0d0 (ffloor -0.5d0 -1))
+  (assert-eql -1d0 (ffloor 0.5d0 -1))
+  (assert-eql -0f0 (ffloor -0f0))
+  (assert-eql -1f0 (ffloor -0.3f0))
+  (assert-eql 0f0 (ffloor 0.3f0)))
+
+#+double-double
+(define-test ffloor.signed-zero-double-double
+    (:tag :issues)
+  (assert-eql -0w0 (ffloor -0w0))
+  (assert-eql -1w0 (ffloor -0.3w0))
+  (assert-eql 0w0 (ffloor 0.3w0)))
+
+(define-test fceiling.signed-zero
+    (:tag :issues)
+  ;; Check that FCEILING returns a signed zero.
+  (assert-eql -0d0 (fceiling -0d0))
+  (assert-eql -0d0 (fceiling -0.3d0))
+  (assert-eql -0d0 (fceiling -0.5d0))
+  (assert-eql -0d0 (fceiling -0.7d0))
+  (assert-eql 1d0 (fceiling 0.3d0))
+  (assert-eql -0d0 (fceiling 0.5d0 -1))
+  (assert-eql 1d0 (fceiling -0.5d0 -1))
+  (assert-eql -0f0 (fceiling -0f0))
+  (assert-eql -0f0 (fceiling -0.3f0))
+  (assert-eql -0f0 (fceiling -0.7f0))
+  (assert-eql 1f0 (fceiling 0.3f0)))
+
+#+double-double
+(define-test fceiling.signed-zero-double-double
+    (:tag :issues)
+  (assert-eql -0w0 (fceiling -0w0))
+  (assert-eql -0w0 (fceiling -0.3w0))
+  (assert-eql -0w0 (fceiling -0.7w0))
+  (assert-eql 1w0 (fceiling 0.3w0)))
+
 (define-test ftruncate.signed-zero.compiled
     (:tag :issues)
   ;; With a bounded argument the compiler uses a different
