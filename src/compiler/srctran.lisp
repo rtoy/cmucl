@@ -2903,33 +2903,69 @@
 		    *
 		    (unsigned-byte #.vm:word-bits))
   "convert to inline logical ops"
-  `(let ((mask (ldb (byte size 0) -1)))
-     (logior (ash (logand new mask) posn)
-	     (logand int (lognot (ash mask posn))))))
+  ;; Precompute the masks if SIZE and POSN are constants so that the
+  ;; derived types are as tight as possible.
+  (if (and (constant-continuation-p size)
+	   (constant-continuation-p posn))
+      (let* ((posn (continuation-value posn))
+	     (mask (ldb (byte (continuation-value size) 0) -1)))
+	`(logior ,(if (zerop posn)
+		      `(logand new ,mask)
+		      `(ash (logand new ,mask) ,posn))
+		 (logand int ,(lognot (ash mask posn)))))
+      `(let ((mask (ldb (byte size 0) -1)))
+	 (logior (ash (logand new mask) posn)
+		 (logand int (lognot (ash mask posn)))))))
 
 (deftransform %dpb ((new size posn int)
 		    *
 		    (signed-byte #.vm:word-bits))
   "convert to inline logical ops"
-  `(let ((mask (ldb (byte size 0) -1)))
-     (logior (ash (logand new mask) posn)
-	     (logand int (lognot (ash mask posn))))))
+  ;; Precompute the masks if SIZE and POSN are constants so that the
+  ;; derived types are as tight as possible.
+  (if (and (constant-continuation-p size)
+	   (constant-continuation-p posn))
+      (let* ((posn (continuation-value posn))
+	     (mask (ldb (byte (continuation-value size) 0) -1)))
+	`(logior ,(if (zerop posn)
+		      `(logand new ,mask)
+		      `(ash (logand new ,mask) ,posn))
+		 (logand int ,(lognot (ash mask posn)))))
+      `(let ((mask (ldb (byte size 0) -1)))
+	 (logior (ash (logand new mask) posn)
+		 (logand int (lognot (ash mask posn)))))))
 
 (deftransform %deposit-field ((new size posn int)
 			      *
 			      (unsigned-byte #.vm:word-bits))
   "convert to inline logical ops"
-  `(let ((mask (ash (ldb (byte size 0) -1) posn)))
-     (logior (logand new mask)
-	     (logand int (lognot mask)))))
+  ;; Precompute the mask if SIZE and POSN are constants so that the
+  ;; derived types are as tight as possible.
+  (if (and (constant-continuation-p size)
+	   (constant-continuation-p posn))
+      (let ((mask (ash (ldb (byte (continuation-value size) 0) -1)
+		       (continuation-value posn))))
+	`(logior (logand new ,mask)
+		 (logand int ,(lognot mask))))
+      `(let ((mask (ash (ldb (byte size 0) -1) posn)))
+	 (logior (logand new mask)
+		 (logand int (lognot mask))))))
 
 (deftransform %deposit-field ((new size posn int)
 			      *
 			      (signed-byte #.vm:word-bits))
   "convert to inline logical ops"
-  `(let ((mask (ash (ldb (byte size 0) -1) posn)))
-     (logior (logand new mask)
-	     (logand int (lognot mask)))))
+  ;; Precompute the mask if SIZE and POSN are constants so that the
+  ;; derived types are as tight as possible.
+  (if (and (constant-continuation-p size)
+	   (constant-continuation-p posn))
+      (let ((mask (ash (ldb (byte (continuation-value size) 0) -1)
+		       (continuation-value posn))))
+	`(logior (logand new ,mask)
+		 (logand int ,(lognot mask))))
+      `(let ((mask (ash (ldb (byte size 0) -1) posn)))
+	 (logior (logand new mask)
+		 (logand int (lognot mask))))))
 
 
 ;;; Miscellanous numeric transforms:
