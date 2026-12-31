@@ -15,10 +15,7 @@
 ;;;;
 
 
-(defpackage #:uscale-printer
-  (:use #:cl))
-
-(in-package #:uscale-printer)
+(in-package "USCALE-PRINTER")
 
 ;;; Values from pow10.h
 
@@ -1264,7 +1261,8 @@
 	    (digits-string d)))))
 
 (defun compare-shortest (&optional (count 100000))
-  "Time USCALE-FLOAT-DIGITS against FLONUM-TO-DIGITS on the same floats."
+  "Time USCALE-FLOAT-DIGITS against BURGER-DYBVIG-DIGITS on the same
+  floats."
   (flet ((run (label generator)
 	   (let ((data (make-array count))
 		 (differ 0))
@@ -1274,7 +1272,7 @@
 		 (multiple-value-bind (k digits)
 		     (uscale-float-digits f)
 		   (multiple-value-bind (k2 digits2)
-		       (lisp::flonum-to-digits f)
+		       (lisp::burger-dybvig-digits f)
 		     (unless (and (= k k2)
 				  (string= digits digits2))
 		       (incf differ))))))
@@ -1282,9 +1280,9 @@
 	     (format t "~&;;; ~A, uscale-float-digits~%" label)
 	     (time (dotimes (i count)
 		     (uscale-float-digits (svref data i))))
-	     (format t "~&;;; ~A, flonum-to-digits~%" label)
+	     (format t "~&;;; ~A, burger-dybvig-digits~%" label)
 	     (time (dotimes (i count)
-		     (lisp::flonum-to-digits (svref data i)))))))
+		     (lisp::burger-dybvig-digits (svref data i)))))))
     (run "Random doubles"
 	 #'(lambda ()
 	     (kernel:make-double-float (+ #x00100000 (random #x7fe00000))

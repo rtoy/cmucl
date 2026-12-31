@@ -156,6 +156,7 @@
     "target:code/serve-event"
     "target:code/stream"
     "target:code/fd-stream"
+    "target:code/uscale"
     "target:code/print"
     "target:code/pprint"
     "target:code/format"

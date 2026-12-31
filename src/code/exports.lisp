@@ -2330,6 +2330,9 @@
 	   "LAST-FWRAPPER"
 	   "DO-FWRAPPERS"))
 
+(defpackage "USCALE-PRINTER"
+  (:use "COMMON-LISP"))
+
 (defpackage "UNICODE"
   (:use "COMMON-LISP")
   (:shadow "STRING-CAPITALIZE"

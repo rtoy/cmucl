@@ -1853,7 +1853,7 @@ radix-R.  If you have a power-list then pass it in as PL."
 ;;; PAPER!"  This is a more idiomatic Lisp translation by CSR of the
 ;;; scheme implementation in that paper.
 ;;;
-(defun flonum-to-digits (v &optional position relativep)
+(defun burger-dybvig-digits (v &optional position relativep)
   ;; V is the number to be printed.  If RELATIVEP is NIL, POSITION is
   ;; the number of digits to the left of the decimal point where we
   ;; want to stop printing.  If RELATIVEP is non-NIL, POSITION is the
@@ -1986,6 +1986,16 @@ radix-R.  If you have a power-list then pass it in as PL."
 		    (setf m+ high)
 		    (setf high-ok t)))))
 	    (scale r s m+ m-)))))))
+
+;;; The shortest digits of single-floats and double-floats are generated
+;;; by the much faster USCALE-FLOAT-DIGITS.  See BURGER-DYBVIG-DIGITS for
+;;; the arguments and values.
+;;;
+(defun flonum-to-digits (v &optional position relativep)
+  (if (and (null position)
+	   (typep v '(or single-float double-float)))
+      (uscale-printer::uscale-float-digits v)
+      (burger-dybvig-digits v position relativep)))
 
 
 (defun output-float-aux (x stream e-min e-max)

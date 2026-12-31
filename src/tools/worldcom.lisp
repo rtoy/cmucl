@@ -237,6 +237,7 @@
 (comf "target:code/save")
 
 (comf "target:code/stream")
+(comf "target:code/uscale")
 (comf "target:code/print")
 (comf "target:code/pprint")
 #-no-runtime (comf "target:code/pprint" :byte-compile t)
