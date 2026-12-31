@@ -765,6 +765,7 @@
       (cut 1 #xcccccccccccccccd))
     (values x p)))
 
+#+nil
 (defun trim-zeros (x p)
   "Remove the trailing zeros from X*10^P.  X must be positive."
   (declare (type (unsigned-byte 64) x)
@@ -782,6 +783,38 @@
       (setf x quot)
       (incf p))))
 
+(declaim (inline trim-zeros-words))
+(defun trim-zeros-words (x-hi x-lo p)
+  "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
+  and low words of X.  X must be positive and less than 4*10^17."
+  (declare (type word x-hi x-lo)
+	   (type fixnum p))
+  (multiple-value-bind (high low)
+      (bignum::%floor x-hi x-lo 100000000)
+    (declare (type word high low))
+    (cond ((zerop low)
+	   ;; At least 8 zeros, so the rest is in one word.
+	   (incf p 8)
+	   (loop
+	     (multiple-value-bind (quot rem)
+		 (truncate high 10)
+	       (unless (zerop rem)
+		 (return (values high p)))
+	       (setf high quot)
+	       (incf p))))
+	  (t
+	   ;; Fewer than 8 zeros, and all of them are in LOW.
+	   (let ((scale 100000000))
+	     (declare (type word scale))
+	     (loop
+	       (multiple-value-bind (quot rem)
+		   (truncate low 10)
+		 (unless (zerop rem)
+		   (return (values (+ (* high scale) low) p)))
+		 (setf low quot)
+		 (setf scale (truncate scale 10))
+		 (incf p))))))))
+
 ;; Return M and E such that F = M*2^E and M has exactly 64 bits
 (defun unpack64 (f)
   (declare (type (double-float (0d0)) f))
@@ -792,7 +825,9 @@
 
 (eval-when (:compile-toplevel :execute :load-toplevel)
 (deftype unrounded ()
-    `(unsigned-byte 64)))
+  `(unsigned-byte 64))
+(deftype word ()
+  `(unsigned-byte 32)))
 
 (declaim (inline ufloor uceil unudge uround skewed
 		 log10-pow-2 log2-pow-10 prescale unpack64))
@@ -811,6 +846,114 @@
   (declare (type unrounded u))
   (ash (+ u 1 (logand 1 (ash u -2)))
        -2))
+
+(declaim (inline uround-words))
+(defun uround-words (u-hi u-lo)
+  "Round the unrounded U to nearest, with ties to even."
+  (declare (type word u-hi u-lo))
+  (multiple-value-bind (lo carry)
+      (bignum::%add-with-carry u-lo (+ 1 (ldb (byte 1 2) u-lo)) 0)
+    (shift-right-2 (values (bignum::%add-with-carry u-hi 0 carry))
+		   lo)))
+
+(declaim (inline shift-right-2 uceil-nudge ufloor-nudge))
+
+(defun shift-right-2 (hi lo)
+  (declare (type word hi lo))
+  (values (ash hi -2)
+	  (logior (ash lo -2)
+		  (ash (logand hi 3) 30))))
+
+(defun uceil-nudge (u-hi u-lo odd)
+  (declare (type word u-hi u-lo)
+	   (type bit odd))
+  (multiple-value-bind (lo carry)
+      (bignum::%add-with-carry u-lo (+ 3 odd) 0)
+    (shift-right-2 (values (bignum::%add-with-carry u-hi 0 carry))
+		   lo)))
+
+(defun ufloor-nudge (u-hi u-lo odd)
+  (declare (type word u-hi u-lo)
+	   (type bit odd))
+  (multiple-value-bind (lo borrow)
+      (bignum::%subtract-with-borrow u-lo odd 1)
+    (shift-right-2 (values (bignum::%subtract-with-borrow u-hi 0 borrow))
+		   lo)))
+
+(declaim (inline multiply-words))
+(defun multiply-words (x y)
+  "The four words of X*Y, most significant first.  X and Y must be at
+  least 2^32."
+  (declare (type (unsigned-byte 64) x y))
+  (let ((x1 (bignum::%bignum-ref x 1))
+	(x0 (bignum::%bignum-ref x 0))
+	(y1 (bignum::%bignum-ref y 1))
+	(y0 (bignum::%bignum-ref y 0)))
+    (multiple-value-bind (p1 r0)
+	(bignum::%multiply x0 y0)
+      (multiple-value-bind (p2 p1)
+	  (bignum::%multiply-and-add x0 y1 p1)
+	(multiple-value-bind (carry r1)
+	    (bignum::%multiply-and-add x1 y0 p1)
+	  (multiple-value-bind (r3 r2)
+	      (bignum::%multiply-and-add x1 y1 p2 carry)
+	    (values r3 r2 r1 r0)))))))
+
+
+(declaim (inline uscale-words))
+(declaim (inline multiply-words))
+(defun multiply-words (x y)
+  "The four words of X*Y, most significant first.  X and Y must be at
+  least 2^32."
+  (declare (type (unsigned-byte 64) x y))
+  (let ((x1 (bignum::%bignum-ref x 1))
+	(x0 (bignum::%bignum-ref x 0))
+	(y1 (bignum::%bignum-ref y 1))
+	(y0 (bignum::%bignum-ref y 0)))
+    (multiple-value-bind (p1 r0)
+	(bignum::%multiply x0 y0)
+      (multiple-value-bind (p2 p1)
+	  (bignum::%multiply-and-add x0 y1 p1)
+	(multiple-value-bind (carry r1)
+	    (bignum::%multiply-and-add x1 y0 p1)
+	  (multiple-value-bind (r3 r2)
+	      (bignum::%multiply-and-add x1 y1 p2 carry)
+	    (values r3 r2 r1 r0)))))))
+
+(defun uscale-words (x c-hi c-lo s)
+  "Like USCALE, but return the high and low words of the result.  X must
+  be at least 2^62."
+  (declare (type (unsigned-byte 64) x c-hi c-lo)
+	   (type (integer 1 63) s))
+  (multiple-value-bind (hi lo mid-hi mid-lo)
+      (multiply-words x c-hi)
+    (declare (type word hi lo mid-hi mid-lo))
+    (let ((sticky 1))
+      (declare (type bit sticky))
+      ;; Only if the bits to be shifted out are all zero does the rest
+      ;; of the product matter.
+      (when (if (< s 32)
+		(zerop (ldb (byte s 0) lo))
+		(and (zerop lo)
+		     (zerop (ldb (byte (- s 32) 0) hi))))
+	(let ((mid1 (logior (ash mid-hi 32) mid-lo))
+	      (mid2 (ash (* x c-lo) -64)))
+	  (setf sticky (if (> (ldb (byte 64 0) (- mid1 mid2)) 1)
+			   1
+			   0))
+	  (when (< mid1 mid2)
+	    (when (zerop lo)
+	      (decf hi))
+	    (setf lo (ldb (byte 32 0) (1- lo))))))
+      ;; Shift right by S.
+      (if (< s 32)
+	  (values (ash hi (- s))
+		  (logior (ash lo (- s))
+			  (bignum::%ashl hi (- 32 s))
+			  sticky))
+	  (values 0
+		  (logior (ash hi (- 32 s))
+			  sticky))))))
 
 (defun udiv (u d)
   (declare (type unrounded u)
@@ -934,6 +1077,7 @@
 (defun parse (d p)
   )
 
+#+nil
 (defun short (f)
   (declare (double-float f))
   (multiple-value-bind (m e)
@@ -983,6 +1127,55 @@
 	      (when (< d dmax)
 		(setf d (uround (uscale m pre-hi pre-lo pre-s))))
 	      (values d (- p)))))))))
+
+(defun short (f)
+  (declare (double-float f))
+  (multiple-value-bind (m e)
+      (unpack64 f)
+    (let ((p 0)
+	  (min 0)
+	  (b 11))
+      (cond ((and (= m (ash 1 63))
+		  (> e -1085))
+	     (setf p (- (skewed (+ e b)))
+		   min (- m (ash 1 (- b 2)))))
+	    (t
+	     (when (< e -1085)
+	       (setf b (+ 11 (- -1085 e))))
+	     (setf p (- (log10-pow-2 (+ e b)))
+		   min (- m (ash 1 (- b 1))))))
+      (let ((max (+ m (ash 1 (- b 1))))
+	    (odd (if (logbitp b m) 1 0)))
+	(multiple-value-bind (pre-hi pre-lo pre-s)
+	    (prescale e p (log2-pow-10 p))
+	  (multiple-value-bind (dmin-hi dmin-lo)
+	      (multiple-value-bind (hi lo)
+		  (uscale-words min pre-hi pre-lo pre-s)
+		(uceil-nudge hi lo odd))
+	    (multiple-value-bind (dmax-hi dmax-lo)
+		(multiple-value-bind (hi lo)
+		    (uscale-words max pre-hi pre-lo pre-s)
+		  (ufloor-nudge hi lo odd))
+	      ;; The interval is less than 10 wide, so the low words are
+	      ;; enough to get its width.
+	      (let ((width (values (bignum::%subtract-with-borrow
+				    dmax-lo dmin-lo 1))))
+		(multiple-value-bind (q-hi rem)
+		    (truncate dmax-hi 10)
+		  (multiple-value-bind (q-lo rem)
+		      (bignum::%floor rem dmax-lo 10)
+		    (cond ((<= rem width)
+			   (trim-zeros-words q-hi q-lo (- 1 p)))
+			  ((zerop width)
+			   (values (logior (ash dmin-hi 32) dmin-lo)
+				   (- p)))
+			  (t
+			   (multiple-value-bind (hi lo)
+			       (uscale-words m pre-hi pre-lo pre-s)
+			     (multiple-value-bind (d-hi d-lo)
+				 (uround-words hi lo)
+			       (values (logior (ash d-hi 32) d-lo)
+				       (- p))))))))))))))))
 
 (defparameter +i2a+
   (with-output-to-string (s)
@@ -1087,3 +1280,35 @@
 
 
 ;;(check-short)
+
+(defun time-pieces (&optional (n 100000))
+  (declare (notinline trim-zeros-words uscale-words))
+  (multiple-value-bind (hi lo s)
+      (prescale -67 17 (log2-pow-10 17))
+    (let ((x 14757395258967642112))	; 0.1d0
+      (format t "~&uscale~%")
+      (time (dotimes (i n)
+	      (uscale x hi lo s)))
+      (format t "~&uscale-words~%")
+      (time (dotimes (i n)
+	      (uscale-words x hi lo s)))))
+  (format t "~&trim-zeros, no zeros~%")
+  (time (dotimes (i n)
+	  (trim-zeros 12345678901234567 0)))
+  (format t "~&trim-zeros, 16 zeros~%")
+  (time (dotimes (i n)
+	  (trim-zeros 10000000000000000 0)))
+  (format t "~&short~%")
+  (time (dotimes (i n)
+	  (short 0.1d0)))
+  (format t "~&trim-zeros-words, no zeros~%")
+  (time (dotimes (i n)
+	  (trim-zeros-words #.(ash 12345678901234567 -32)
+			    #.(ldb (byte 32 0) 12345678901234567)
+			    0)))
+  (format t "~&trim-zeros-words, 16 zeros~%")
+  (time (dotimes (i n)
+	  (trim-zeros-words #.(ash 10000000000000000 -32)
+			    #.(ldb (byte 32 0) 10000000000000000)
+			    0)))
+  )
