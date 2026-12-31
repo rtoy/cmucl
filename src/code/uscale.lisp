@@ -771,17 +771,10 @@
 (deftype word ()
   `(unsigned-byte 32)))
 
-(declaim (type (simple-array (unsigned-byte 64) (20)) +uint64-pow10+))
-(defparameter +uint64-pow10+
-  (let ((powers (make-array 20 :element-type '(unsigned-byte 64))))
-    (dotimes (n 20 powers)
-      (setf (aref powers n) (expt 10 n))))
-  "Element N is 10^N.")
-
 (declaim (inline unpack64 shift-right-2 log10-pow-2 log2-pow-10))
 
-(declaim (ext:start-block short fixed-width digits-string
-			  uscale-float-digits uscale-fixed-digits))
+(declaim (ext:start-block short digits-string uscale-float-digits
+			  uscale-fixed-digits))
 
 (defun trim-zeros-words (x-hi x-lo p)
   "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
@@ -937,44 +930,6 @@
 	    (aref +pow10-tab+ p 1)
 	    s)))
 
-
-(defun udiv-10-words (u-hi u-lo)
-  "Divide the unrounded U by 10, giving an unrounded result."
-  (declare (type word u-hi u-lo))
-  (multiple-value-bind (q-hi rem)
-      (truncate u-hi 10)
-    (multiple-value-bind (q-lo rem)
-	(bignum::%floor rem u-lo 10)
-      (values q-hi
-	      (if (zerop rem)
-		  q-lo
-		  (logior q-lo 1))))))
-
-(defun fixed-width (f n)
-  "Return integers D and P such that D*10^P is F rounded to N digits, with
-  ties to even.  F must be a positive, finite single-float or
-  double-float."
-  (declare (type (or single-float double-float) f)
-	   (type (integer 1 18) n))
-  (multiple-value-bind (m e)
-      (unpack64 f)
-    (let ((p (- n 1 (log10-pow-2 (+ e 63)))))
-      (multiple-value-bind (pre-hi pre-lo pre-s)
-	  (prescale e p (log2-pow-10 p))
-	(multiple-value-bind (hi lo)
-	    (uscale-words m pre-hi pre-lo pre-s)
-	  (multiple-value-bind (d-hi d-lo)
-	      (uround-words hi lo)
-	    (let ((d (logior (ash d-hi 32) d-lo)))
-	      ;; The estimate of P can give one digit too many.
-	      (when (>= d (aref +uint64-pow10+ n))
-		(multiple-value-bind (hi lo)
-		    (udiv-10-words hi lo)
-		  (multiple-value-bind (d-hi d-lo)
-		      (uround-words hi lo)
-		    (setf d (logior (ash d-hi 32) d-lo))))
-		(decf p))
-	      (values d (- p)))))))))
 
 (defun fixed-position (f position)
   "Return the integer D such that D*10^POSITION is F rounded to a multiple
@@ -1145,203 +1100,14 @@
 
 (declaim (ext:end-block))
 
-
-;;;;----------------------------------------------------------------------
-;;;;
-;;;; Tests and timing code.
-(defun correct-short-p (f d p)
-  "True if D*10^P is the shortest decimal that reads back as F, and the
-  closest to F of that length.  Uses only exact arithmetic."
-  (multiple-value-bind (m e)
-      (integer-decode-float f)
-    (let ((min-e (etypecase f
-		   (single-float -149)
-		   (double-float -1074))))
-      ;; Undo the normalization of denormals.
-      (when (< e min-e)
-	(setf m (ash m (- e min-e)))
-	(setf e min-e))
-      (let* ((v (rational f))
-	     (half (/ (expt 2 e) 2))
-	     (low (- v (if (and (= m (ash 1 (1- (float-digits f))))
-				(> e min-e))
-			   (/ half 2)
-			   half)))
-	     (high (+ v half)))
-	(flet ((inside (x)
-		 (if (evenp m)
-		     (<= low x high)
-		     (< low x high)))
-	       (distance (x)
-		 (abs (- x v))))
-	  (let* ((unit (expt 10 p))
-		 (x (* d unit))
-		 (ten (* 10 unit)))
-	    (and (inside x)
-		 ;; No multiple of 10^(P+1) works, so nothing is shorter.
-		 (not (inside (* ten (floor v ten))))
-		 (not (inside (* ten (ceiling v ten))))
-		 ;; Neither neighbor is a better choice.
-		 (notany #'(lambda (y)
-			     (and (inside y)
-				  (< (distance y) (distance x))))
-			 (list (- x unit) (+ x unit))))))))))
- 
-(defun check-short (&optional (n 100000))
-  (flet ((check (label count generator)
-	   (let ((bad 0))
-	     (dotimes (i count)
-	       (let ((f (funcall generator i)))
-		 (multiple-value-bind (d p)
-		     (short f)
-		   (unless (correct-short-p f d p)
-		     (when (<= (incf bad) 3)
-		       (format t "~&  ~S: ~D ~D~%" f d p))))))
-	     (format t "~&~A: ~D wrong of ~D~%" label bad count))))
-    (check "Double random" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
-					 (random (ash 1 32)))))
-    (check "Double denormals" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-double-float (random (ash 1 (random 21)))
-					 (1+ (random (1- (ash 1 32)))))))
-    (check "Double powers of 2" 2046
-	   #'(lambda (i)
-	       (kernel:make-double-float (ash (1+ i) 20) 0)))
-    (check "Single random" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-single-float (+ #x00800000 (random #x7f000000)))))
-    (check "Single denormals" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-single-float
-		(1+ (random (1- (ash 1 (1+ (random 23)))))))))
-    (check "Single powers of 2" 254
-	   #'(lambda (i)
-	       (kernel:make-single-float (ash (1+ i) 23))))
-    (dolist (type '(double-float single-float))
-      (check (format nil "~A short decimals" type) n
-	     #'(lambda (i)
-		 (declare (ignore i))
-		 (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
-			 type)))
-      (check (format nil "~A integers" type) n
-	     #'(lambda (i)
-		 (declare (ignore i))
-		 (coerce (1+ (random (ash 1 (1+ (random 60)))))
-			 type))))))
-
-
-;;(check-short)
-
+;;; Timing code.  COMPARE-SHORTEST and COMPARE-FORMAT compare this with
+;;; Burger-Dybvig.
+#||
 (defun time-short (&optional (n 1000000))
   (dolist (x '(0.1d0 2.2250738585072014d-308 0.1f0 3.4028235f38))
     (format t "~&short ~S~%" x)
     (time (dotimes (i n)
 	    (short x)))))
-
-
-
-;;; Tests for FIXED-WIDTH.
-
-(in-package "USCALE-PRINTER")
-
-(defun correct-fixed-width-p (f n d p)
-  "True if D*10^P is F rounded to N digits, with ties to even.  Uses only
-  exact arithmetic."
-  (let ((v (rational f)))
-    (and (<= (expt 10 (1- n)) d (1- (expt 10 n)))
-	 (= d (round v (expt 10 p)))
-	 ;; One more place would give more than N digits.
-	 (>= (round v (expt 10 (1- p))) (expt 10 n)))))
-
-(defun check-fixed-width (&optional (count 100000))
-  "Check FIXED-WIDTH on COUNT floats of each kind, each with a random
-  number of digits."
-  (flet ((check (label count generator)
-	   (let ((bad 0))
-	     (dotimes (i count)
-	       (let ((f (funcall generator i))
-		     (n (1+ (random 18))))
-		 (multiple-value-bind (d p)
-		     (fixed-width f n)
-		   (unless (correct-fixed-width-p f n d p)
-		     (when (<= (incf bad) 3)
-		       (format t "~&  ~S to ~D digits: ~D ~D~%" f n d p))))))
-	     (format t "~&~A: ~D wrong of ~D~%" label bad count))))
-    (check "Double random" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
-					 (random (ash 1 32)))))
-    (check "Double denormals" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-double-float (random (ash 1 (random 21)))
-					 (1+ (random (1- (ash 1 32)))))))
-    (check "Double powers of 2" 2046
-	   #'(lambda (i)
-	       (kernel:make-double-float (ash (1+ i) 20) 0)))
-    (check "Single random" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-single-float (+ #x00800000 (random #x7f000000)))))
-    (check "Single denormals" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (kernel:make-single-float
-		(1+ (random (1- (ash 1 (1+ (random 23)))))))))
-    (check "Single powers of 2" 254
-	   #'(lambda (i)
-	       (kernel:make-single-float (ash (1+ i) 23))))
-    (loop for (type max-exponent max-nines) in '((double-float 300 16)
-						 (single-float 37 7))
-	  do
-	     (check (format nil "~A short decimals" type) count
-		    #'(lambda (i)
-			(declare (ignore i))
-			(coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
-				type)))
-	     ;; Small multiples of 1/2 to 1/64, many of which are exact ties.
-	     (check (format nil "~A ties" type) count
-		    #'(lambda (i)
-			(declare (ignore i))
-			(coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 6))))
-				type)))
-	     ;; Just below a power of 10, so rounding often adds a digit.
-	     (check (format nil "~A carries" type) count
-		    #'(lambda (i)
-			(declare (ignore i))
-			(coerce (* (- 1 (expt 10 (- (1+ (random max-nines)))))
-				   (expt 10 (- (random (* 2 max-exponent))
-					       max-exponent)))
-				type)))
-	     (check (format nil "~A powers of 10" type) (1+ (* 2 max-exponent))
-		    #'(lambda (i)
-			(coerce (expt 10 (- i max-exponent)) type))))))
-
-(defun check-digits-string (&optional (count 100000))
-  "Check DIGITS-STRING against FORMAT."
-  (let ((bad 0)
-	(total 0))
-    (flet ((check (d)
-	     (incf total)
-	     (unless (string= (digits-string d) (format nil "~D" d))
-	       (when (<= (incf bad) 3)
-		 (format t "~&  ~D: ~S~%" d (digits-string d))))))
-      (dotimes (n 18)
-	(check (expt 10 n))
-	(check (1- (expt 10 (1+ n)))))
-      (dolist (n '(29 30 31 32))
-	(check (1- (ash 1 n)))
-	(check (ash 1 n)))
-      (dotimes (i count)
-	(check (random (expt 10 (1+ (random 18)))))))
-    (format t "~&~D wrong of ~D~%" bad total)))
 
 (defun time-digits-string (&optional (n 1000000))
   (dolist (d '(1 123456789 12345678901234567))
@@ -1394,45 +1160,6 @@
 	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
 		     'single-float)))))
 
-(defun check-fixed-digits (&optional (count 100000))
-  "Check USCALE-FIXED-DIGITS with random positions.  The result must be F
-  correctly rounded, or the shortest digits of F if those stop sooner."
-  (flet ((value (k digits)
-	   (* (parse-integer digits)
-	      (expt 10 (- k (length digits)))))
-	 (random-double ()
-	   (kernel:make-double-float (random #x7ff00000)
-				     (1+ (random (1- (ash 1 32))))))
-	 (random-single ()
-	   (kernel:make-single-float (1+ (random (1- #x7f800000)))))
-	 (tie ()
-	   (coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 8))))
-		   (if (zerop (random 2)) 'single-float 'double-float))))
-    (loop for (label generator) in (list (list "Doubles" #'random-double)
-					 (list "Singles" #'random-single)
-					 (list "Ties" #'tie))
-	  do
-	     (let ((bad 0))
-	       (dotimes (i count)
-		 (let ((f (funcall generator)))
-		   (multiple-value-bind (k digits)
-		       (uscale-float-digits f)
-		     (let* ((position (- k (random 20)))
-			    (unit (expt 10 position))
-			    (rounded (* unit (round (rational f) unit)))
-			    (expected (if (>= (- k (length digits)) position)
-					  (value k digits)
-					  rounded)))
-		       (multiple-value-bind (new-k new-digits)
-			   (uscale-fixed-digits f position nil)
-			 (unless (if (zerop expected)
-				     (<= new-k position)
-				     (= (value new-k new-digits) expected))
-			   (when (<= (incf bad) 3)
-			     (format t "~&  ~S at ~D: ~D ~S~%"
-				     f position new-k new-digits))))))))
-	       (format t "~&~A: ~D wrong of ~D~%" label bad count)))))
-
 (defun compare-format (&optional (count 100000))
   "Time ~,3F and ~,6E with USCALE-FIXED-DIGITS and with Burger-Dybvig."
   (let ((data (make-array count))
@@ -1458,3 +1185,4 @@
 						    (svref data i))))))
 		      (format t "~&;;; ~D characters~%" total))))
       (setf (fdefinition 'lisp::flonum-to-digits) new))))
+||#
