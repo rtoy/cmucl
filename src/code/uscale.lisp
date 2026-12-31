@@ -1064,7 +1064,7 @@
 (defun fixed-width (f n)
   "Return integers D and P such that D*10^P is F rounded to N digits, with
   ties to even.  F must be positive and finite."
-  (declare (type double-float f)
+  (declare (type (or single-float double-float) f)
 	   (type (integer 1 18) n))
   (multiple-value-bind (m e)
       (unpack64 f)
