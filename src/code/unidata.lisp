@@ -1233,6 +1233,22 @@
     (string= part prefix :end1 len :start2 posn :end2 (+ posn len))))
 
 
+;; Return the entries of NODES (as returned by NODE-NEXT) that match
+;; PREFIX starting at position POSN.  An entry that matches only the
+;; beginning of the rest of PREFIX is replaced by its successors until
+;; they cover all of PREFIX.  For example, if the prefix is "NO", the
+;; entry "N" is replaced by "NO", but "NE" and "NU" are dropped.
+(defun extend-matches (nodes prefix posn dict)
+  (loop for (part . n) in nodes
+	when (%match part prefix posn)
+	  if (>= (length part) (- (length prefix) posn))
+	    collect (cons part n)
+	  else
+	    nconc (extend-matches
+		   (loop for (next . m) in (node-next n dict)
+			 collect (cons (concatenate 'string part next) m))
+		   prefix posn dict)))
+
 (defun unicode-complete-name (prefix
 			      &optional (dict (unidata-name+
 					       *unicode-data*)))
@@ -1266,9 +1282,10 @@
 		   (suffix ""))
 	       #+(or debug-uc)
 	       (format t "init x = ~S~%" x)
-	       (when (= (length x) 1)
+	       (when (and (= (length x) 1) (not completep))
 		 ;; There was only one possible extension.  Try to
-		 ;; extend from there.
+		 ;; extend from there, unless the prefix is already a
+		 ;; complete name.  Extending would lose that name.
 		 #+(or debug-uc)
 		 (format t "extending~%")
 		 (setq suffix (caar x)
@@ -1292,9 +1309,7 @@
 	     ;; The prefix was not an exact match of some entry in the
 	     ;; codebook. Try to find some completions from there.
 	     (let* ((nodex (node-next n dict))
-		    (x (remove-if-not (lambda (x)
-					(%match (car x) prefix p))
-				      nodex)))
+		    (x (extend-matches nodex prefix p dict)))
 	       #+(or debug-uc)
 	       (progn
 		 (format t "nodex = ~S~%" nodex)
@@ -1351,20 +1366,13 @@
       (flet ((han-or-cjk-completion (prefix-match prefix dictionary)
 	       (let* ((prefix-tail (subseq prefix-match
 					   (min (length prefix)
-						(length prefix-match))))
-		      (full-prefix (concatenate 'string prefix prefix-tail)))
-		 (multiple-value-bind (m suffixes)
+						(length prefix-match)))))
+		 (multiple-value-bind (m suffixes completep)
 		     (unicode-complete-name prefix-tail dictionary)
-		   (declare (ignore m))
-		   (if suffixes
-		       (loop for n in suffixes
-			  do (push (concatenate 'string full-prefix n) names))
-		       ;; No suffixes.  So either the prefix is the
-		       ;; only possible completion or it's not valid.
-		       ;; Figure that out.  If it's valid, add it to
-		       ;; names.
-		       (when (search-dictionary (string-upcase prefix-tail) dictionary)
-			 (push prefix-match names)))))))
+		   (loop for n in suffixes
+			 do (push (concatenate 'string prefix m n) names))
+		   (when completep
+		     (push (concatenate 'string prefix m) names))))))
 	;; Match prefix for Hangul syllables or CJK unified ideographs.
 	(cond ((char= (char prefix-match 0) #\H)
 	       ;; Add "Hangul_Syllable_" as possible completion for

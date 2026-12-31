@@ -208,3 +208,38 @@
              (assert-true (< (lisp::unicode-lower code) char-code-limit)
                           code (lisp::unicode-upper code))))
              
+
+(define-test unicode.complete-name.partial-match
+  (:tag :unicode)
+  ;; "No" matches the codebook entry "NOT" only partially.  The
+  ;; completions must still extend "No".
+  (multiple-value-bind (match completions)
+      (lisp::unicode-complete-name "No")
+    (assert-equal "No" match)
+    (assert-true (member "-Break_Space" completions :test #'string=))))
+
+(define-test unicode.complete.all-names
+  (:tag :unicode)
+  ;; Every character name must be one of its own completions, even if
+  ;; it is also the prefix of a longer name, like "No_Entry" and
+  ;; "No_Entry_Sign".  Skip the CJK ideographs and Hangul syllables
+  ;; because they need dictionaries that are slow to build.
+  (let ((missing '()))
+    (dotimes (code lisp:codepoint-limit)
+      (unless (or (lisp::cjk-ideograph-p code)
+		  (lisp::hangul-syllable-p code))
+	(let ((name (lisp::unicode-name code)))
+	  (when (and name
+		     (not (member (substitute #\_ #\Space name)
+				  (lisp::unicode-complete name)
+				  :test #'string-equal)))
+	    (push name missing)))))
+    (assert-equal '() missing)))
+
+(define-test unicode.complete.hangul-syllable
+  (:tag :unicode)
+  ;; "Hangul_Syllable_Geo" is a complete name, but also the prefix of
+  ;; other syllables.
+  (let ((completions (lisp::unicode-complete "Hangul_Syllable_Geo")))
+    (assert-true (member "Hangul_Syllable_Geo" completions :test #'string=))
+    (assert-true (member "Hangul_Syllable_Geob" completions :test #'string=))))
