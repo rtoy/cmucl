@@ -744,7 +744,18 @@
 (deftype word ()
   `(unsigned-byte 32)))
 
-(declaim (inline trim-zeros-words))
+(declaim (type (simple-array (unsigned-byte 64) (20)) +uint64-pow10+))
+(defparameter +uint64-pow10+
+  (let ((powers (make-array 20 :element-type '(unsigned-byte 64))))
+    (dotimes (n 20 powers)
+      (setf (aref powers n) (expt 10 n))))
+  "Element N is 10^N.")
+
+(declaim (inline unpack64 shift-right-2 log10-pow-2 log2-pow-10))
+
+(declaim (ext:start-block short fixed-width digits-string
+			  uscale-float-digits))
+
 (defun trim-zeros-words (x-hi x-lo p)
   "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
   and low words of X.  X must be positive and less than 4*10^17."
@@ -776,9 +787,6 @@
 		 (setf scale (truncate scale 10))
 		 (incf p))))))))
 
-(declaim (inline skewed
-		 log10-pow-2 log2-pow-10 prescale unpack64))
-
 ;; Return M and E such that F = M*2^E and M has exactly 64 bits
 (defun unpack64 (f)
   "Return M and E such that F = M*2^E and M has exactly 64 bits."
@@ -790,14 +798,12 @@
 	      (- e b)))))
 
 
-(declaim (inline shift-right-2 uceil-nudge ufloor-nudge))
 (defun shift-right-2 (hi lo)
   (declare (type word hi lo))
   (values (ash hi -2)
 	  (logior (ash lo -2)
 		  (ash (logand hi 3) 30))))
 
-(declaim (inline uround-words))
 (defun uround-words (u-hi u-lo)
   "Round the unrounded U to nearest, with ties to even."
   (declare (type word u-hi u-lo))
@@ -822,8 +828,6 @@
     (shift-right-2 (values (bignum::%subtract-with-borrow u-hi 0 borrow))
 		   lo)))
 
-(declaim (inline uscale-words))
-(declaim (inline multiply-words))
 (defun multiply-words (x y)
   "The four words of X*Y, most significant first.  X and Y must be at
   least 2^32."
@@ -907,15 +911,6 @@
 	    s)))
 
 
-(declaim (type (simple-array (unsigned-byte 64) (20)) +uint64-pow10+))
-(defparameter +uint64-pow10+
-  (let ((powers (make-array 20 :element-type '(unsigned-byte 64))))
-    (dotimes (n 20 powers)
-      (setf (aref powers n) (expt 10 n))))
-  "Element N is 10^N.")
-
-
-(declaim (inline udiv-10-words))
 (defun udiv-10-words (u-hi u-lo)
   "Divide the unrounded U by 10, giving an unrounded result."
   (declare (type word u-hi u-lo))
@@ -1061,6 +1056,9 @@
     (let ((digits (digits-string d)))
       (values (+ p (length digits))
 	      digits))))
+
+(declaim (ext:end-block))
+
 
 ;;;;----------------------------------------------------------------------
 ;;;;
@@ -1153,29 +1151,6 @@
 
 
 ;;(check-short)
-
-(defun time-pieces (&optional (n 100000))
-  (declare (notinline trim-zeros-words uscale-words))
-  (multiple-value-bind (hi lo s)
-      (prescale -67 17 (log2-pow-10 17))
-    (let ((x 14757395258967642112))	; 0.1d0
-      (format t "~&uscale-words~%")
-      (time (dotimes (i n)
-	      (uscale-words x hi lo s)))))
-  (format t "~&short~%")
-  (time (dotimes (i n)
-	  (short 0.1d0)))
-  (format t "~&trim-zeros-words, no zeros~%")
-  (time (dotimes (i n)
-	  (trim-zeros-words #.(ash 12345678901234567 -32)
-			    #.(ldb (byte 32 0) 12345678901234567)
-			    0)))
-  (format t "~&trim-zeros-words, 16 zeros~%")
-  (time (dotimes (i n)
-	  (trim-zeros-words #.(ash 10000000000000000 -32)
-			    #.(ldb (byte 32 0) 10000000000000000)
-			    0)))
-  )
 
 (defun time-short (&optional (n 1000000))
   (dolist (x '(0.1d0 2.2250738585072014d-308 0.1f0 3.4028235f38))
