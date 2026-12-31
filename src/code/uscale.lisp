@@ -1065,8 +1065,10 @@
   reads back as F, and the closest to F of that length.  F must be a
   positive, finite single-float or double-float."
   (flet ((digits (m e b min-e)
-	   ;; B is the number of zero bits at the bottom of M in a normal
-	   ;; float, and MIN-E is the smallest E of one.
+	   ;; B is the number of zero bits below the significand in M
+	   ;; for a normal float.  MIN-E is the value of E for the
+	   ;; smallest positive normal float; a smaller E means F is
+	   ;; denormal.
 	   (declare (type (unsigned-byte 64) m)
 		    (type (integer -1137 960) e)
 		    (type (integer 11 63) b)
