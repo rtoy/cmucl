@@ -740,11 +740,9 @@
   10^+pow10-max+.  Row P - +pow10-min+ has HI and LO, where 10^P is about
   (HI*2^64 - LO)*2^(floor(log2(10^P)) - 127).")
 
-(defun rotate-right-64 (x n)
-  (declare (type (unsigned-byte 64) x)
-	   (type (integer 1 63) n))
-  (logior (ash x (- n))
-	  (ldb (byte 64 0) (ash x (- 64 n)))))
+(eval-when (:compile-toplevel :execute :load-toplevel)
+(deftype word ()
+  `(unsigned-byte 32)))
 
 #+nil
 (defun trim-zeros (x p)
@@ -815,14 +813,8 @@
 		 (setf scale (truncate scale 10))
 		 (incf p))))))))
 
-(declaim (inline ufloor uceil unudge uround skewed
+(declaim (inline skewed
 		 log10-pow-2 log2-pow-10 prescale unpack64))
-
-(eval-when (:compile-toplevel :execute :load-toplevel)
-(deftype unrounded ()
-  `(unsigned-byte 64))
-(deftype word ()
-  `(unsigned-byte 32)))
 
 ;; Return M and E such that F = M*2^E and M has exactly 64 bits
 (defun unpack64 (f)
@@ -835,16 +827,6 @@
 	      (- e b)))))
 
 
-(defun ufloor (u)
-  (declare (type unrounded u))
-  (ash (+ u 0) -2))
-(defun uceil (u)
-  (declare (type unrounded u))
-  (ash (+ u 3) -2))
-(defun unudge (u d)
-  (declare (type unrounded u)
-	   (type (signed-byte 32) d))
-  (+ u d))
 (defun uround (u)
   (declare (type unrounded u))
   (ash (+ u 1 (logand 1 (ash u -2)))
@@ -903,8 +885,9 @@
 	    (values r3 r2 r1 r0)))))))
 
 (defun uscale-words (x c-hi c-lo s)
-  "Like USCALE, but return the high and low words of the result.  X must
-  be at least 2^62."
+  "Scale X by the power of 10 given by C-HI, C-LO and S from
+  PRESCALE. Returns the high and low words of the unrounded result.  X
+  must be at least 2^62."
   (declare (type (unsigned-byte 64) x c-hi c-lo)
 	   (type (integer 1 63) s))
   (multiple-value-bind (hi lo mid-hi mid-lo)
@@ -948,15 +931,6 @@
 		0
 		1))))
 
-(defun ursh (u s)
-  (declare (type unrounded u)
-	   (type (integer 0 63) s))
-  (logior (ash u (- s))
-	  (logand u 1)
-	  (if (zerop (logand u (1- (ash 1 s))))
-	      0
-	      1)))
-
 ;; Floor of log10(2^x)
 (defun log10-pow-2 (x)
   (declare (type (integer -1650 1650) x))
@@ -984,44 +958,6 @@
     (values (aref +pow10-tab+ p 0)
 	    (aref +pow10-tab+ p 1)
 	    s)))
-
-
-#+nil
-(defun uscale (x c-hi c-lo s)
-  (declare (type (unsigned-byte 64) x c-hi c-lo)
-	   (type (integer 0 63) s))
-  (let* ((full (* x c-hi))
-	 (hi (ash full -64))
-	 (mid1 (ldb (byte 64 0) full))
-	 (sticky 1))
-    (when (zerop (logand hi
-			 (1- (ash 1 s))))
-      (let ((mid2 (ash (* x c-lo) -64)))
-	(setf sticky (if (> (ldb (byte 64 0) (- mid1 mid2)) 1)
-			 1
-			 0))
-	(decf hi (if (< mid1 mid2)
-		     1
-		     0))))
-    (logior (ash hi (- s))
-	    sticky)))
-
-(defun uscale (x c-hi c-lo s)
-  (declare (type (unsigned-byte 64) x c-hi c-lo)
-	   (type (integer 0 63) s))
-  (let* ((full (* x c-hi))
-	 (hi (ash full -64))
-	 (sticky 1))
-    (when (zerop (ldb (byte s 0) hi))
-      (let ((mid1 (ldb (byte 64 0) full))
-	    (mid2 (ash (* x c-lo) -64)))
-	(setf sticky (if (> (ldb (byte 64 0) (- mid1 mid2)) 1)
-			 1
-			 0))
-	(when (< mid1 mid2)
-	  (decf hi))))
-    (logior (ash hi (- s))
-	    sticky)))
 
 
 (declaim (type (simple-array (unsigned-byte 64) (20)) +uint64-pow10+))
@@ -1085,19 +1021,6 @@
 		    (setf d (logior (ash d-hi 32) d-lo))))
 		(decf p))
 	      (values d (- p)))))))))
-
-(defun bits-len-64 (x)
-  (declare (type (unsigned-byte 64) x))
-  (integer-length x))
-
-(defun pack64 (m e)
-  (declare (type (unsigned-byte 64) m))
-  (scale-float (coerce m 'double-float) e))
-
-#+nil
-(defun parse (d p)
-  )
-
 
 (defun short (f)
   "Return integers D and P such that D*10^P is the shortest decimal that
@@ -1169,26 +1092,6 @@
   (with-output-to-string (s)
     (dotimes (n 100)
       (format s "~2,'0d" n))))
-
-#+nil
-(defun format-base-10 (d64 nd)
-  (declare (type (unsigned-byte 64) d64)
-	   (fixnum nd))
-  (loop while (not (zerop (ash d64 -32)))
-	do
-	   (multiple-value-bind (d64 x)
-	       (rem d64 100000000)
-	     (multiple-value-bind (x y)
-		 (rem x 10000)
-	       (multiple-value-bind (x1 x0)
-		   (rem x 100)
-		 (setf x1 (* 2 x1)
-		       x0 (* 2 x0))
-		 (multiple-value-bind (y1 y0)
-		     (rem y 100)
-		   (setf y1 (* 2 y1)
-			 y0 (* 2 y0))
-		   ))))))
 
 (defun uscale-float-digits (f)
   (multiple-value-bind (d p)
@@ -1291,18 +1194,9 @@
   (multiple-value-bind (hi lo s)
       (prescale -67 17 (log2-pow-10 17))
     (let ((x 14757395258967642112))	; 0.1d0
-      (format t "~&uscale~%")
-      (time (dotimes (i n)
-	      (uscale x hi lo s)))
       (format t "~&uscale-words~%")
       (time (dotimes (i n)
 	      (uscale-words x hi lo s)))))
-  (format t "~&trim-zeros, no zeros~%")
-  (time (dotimes (i n)
-	  (trim-zeros 12345678901234567 0)))
-  (format t "~&trim-zeros, 16 zeros~%")
-  (time (dotimes (i n)
-	  (trim-zeros 10000000000000000 0)))
   (format t "~&short~%")
   (time (dotimes (i n)
 	  (short 0.1d0)))
