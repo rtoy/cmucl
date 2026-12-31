@@ -1991,7 +1991,13 @@ radix-R.  If you have a power-list then pass it in as PL."
 ;;; much faster USCALE-FLOAT-DIGITS and USCALE-FIXED-DIGITS.  See
 ;;; BURGER-DYBVIG-DIGITS for the arguments and values.
 ;;;
+;;; FIXME: uscale.lisp only works if bignum digits have 32 bits, so amd64
+;;; can't use it yet.
+;;;
 (defun flonum-to-digits (v &optional position relativep)
+  #+amd64
+  (burger-dybvig-digits v position relativep)
+  #-amd64
   (cond ((not (typep v '(or single-float double-float)))
 	 (burger-dybvig-digits v position relativep))
 	(position

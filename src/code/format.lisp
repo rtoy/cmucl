@@ -1745,9 +1745,13 @@
 ;; For single-floats and double-floats, it's much faster to get the
 ;; exponent from USCALE-FLOAT-DIGITS, even though it makes all the digits.
 ;; That's not true of BURGER-DYBVIG-DIGITS, so double-double-floats use
-;; BURGER-DYBVIG-SCALE-EXPONENT.
+;; BURGER-DYBVIG-SCALE-EXPONENT, and so does everything on amd64, where
+;; FLONUM-TO-DIGITS doesn't use uscale.lisp either.
 (defun accurate-scale-exponent (v)
   (declare (type float v))
+  #+amd64
+  (burger-dybvig-scale-exponent v)
+  #-amd64
   (if (and (typep v '(or single-float double-float))
 	   (not (zerop v)))
       (values (uscale-printer:uscale-float-digits v))
