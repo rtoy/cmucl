@@ -1032,6 +1032,7 @@
   "Element N is 10^N.")
 
 
+#+nil
 (defun fixed-width (f n)
   (declare (double-float f)
 	   (type (integer 1 18) n))
@@ -1046,6 +1047,44 @@
 	    (setf d (uround (udiv u 10)))
 	    (decf p))
 	  (values d (- p)))))))
+
+(declaim (inline udiv-10-words))
+(defun udiv-10-words (u-hi u-lo)
+  "Divide the unrounded U by 10, giving an unrounded result."
+  (declare (type word u-hi u-lo))
+  (multiple-value-bind (q-hi rem)
+      (truncate u-hi 10)
+    (multiple-value-bind (q-lo rem)
+	(bignum::%floor rem u-lo 10)
+      (values q-hi
+	      (if (zerop rem)
+		  q-lo
+		  (logior q-lo 1))))))
+
+(defun fixed-width (f n)
+  "Return integers D and P such that D*10^P is F rounded to N digits, with
+  ties to even.  F must be positive and finite."
+  (declare (type double-float f)
+	   (type (integer 1 18) n))
+  (multiple-value-bind (m e)
+      (unpack64 f)
+    (let ((p (- n 1 (log10-pow-2 (+ e 63)))))
+      (multiple-value-bind (pre-hi pre-lo pre-s)
+	  (prescale e p (log2-pow-10 p))
+	(multiple-value-bind (hi lo)
+	    (uscale-words m pre-hi pre-lo pre-s)
+	  (multiple-value-bind (d-hi d-lo)
+	      (uround-words hi lo)
+	    (let ((d (logior (ash d-hi 32) d-lo)))
+	      ;; The estimate of P can give one digit too many.
+	      (when (>= d (aref +uint64-pow10+ n))
+		(multiple-value-bind (hi lo)
+		    (udiv-10-words hi lo)
+		  (multiple-value-bind (d-hi d-lo)
+		      (uround-words hi lo)
+		    (setf d (logior (ash d-hi 32) d-lo))))
+		(decf p))
+	      (values d (- p)))))))))
 
 (defun bits-len-64 (x)
   (declare (type (unsigned-byte 64) x))
