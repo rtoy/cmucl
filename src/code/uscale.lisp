@@ -1020,18 +1020,51 @@
 	   (unpack64 f)
 	 (digits m e 11 -1085))))))
 
-(defparameter +i2a+
-  (with-output-to-string (s)
-    (dotimes (n 100)
-      (format s "~2,'0d" n))))
+(defun digits-string (d)
+  "The decimal digits of D, which must be less than 10^18, as a string."
+  (declare (type (integer 0 (#.(expt 10 18))) d))
+  (multiple-value-bind (d-hi d-lo)
+      (if (< d (ash 1 32))
+	  (values 0 d)
+	  (values (bignum::%bignum-ref d 1)
+		  (bignum::%bignum-ref d 0)))
+    (declare (type word d-hi d-lo))
+    (multiple-value-bind (high low)
+	(bignum::%floor d-hi d-lo 1000000000)
+      (declare (type (integer 0 999999999) high low))
+      (let ((string (make-string 18))
+	    (start 18))
+	(declare (type (integer 0 18) start))
+	(flet ((store (x end)
+		 ;; Store the digits of X, going down to at least END.
+		 (declare (type (integer 0 999999999) x)
+			  (type (integer 0 18) end))
+		 (loop
+		   (multiple-value-bind (quot rem)
+		       (truncate x 10)
+		     (decf start)
+		     (setf (schar string start)
+			   (code-char (+ rem (char-code #\0))))
+		     (setf x quot))
+		   (when (and (zerop x) (<= start end))
+		     (return)))))
+	  (cond ((zerop high)
+		 (store low 17))
+		(t
+		 (store low 9)
+		 (store high 8))))
+	(subseq string start)))))
 
 (defun uscale-float-digits (f)
   (multiple-value-bind (d p)
       (short f)
-    (let ((digits (format nil "~d" d)))
+    (let ((digits (digits-string d)))
       (values (+ p (length digits))
 	      digits))))
-
+
+;;;;----------------------------------------------------------------------
+;;;;
+;;;; Tests and timing code.
 (defun correct-short-p (f d p)
   "True if D*10^P is the shortest decimal that reads back as F, and the
   closest to F of that length.  Uses only exact arithmetic."
@@ -1229,3 +1262,73 @@
 	     (check (format nil "~A powers of 10" type) (1+ (* 2 max-exponent))
 		    #'(lambda (i)
 			(coerce (expt 10 (- i max-exponent)) type))))))
+
+(defun check-digits-string (&optional (count 100000))
+  "Check DIGITS-STRING against FORMAT."
+  (let ((bad 0)
+	(total 0))
+    (flet ((check (d)
+	     (incf total)
+	     (unless (string= (digits-string d) (format nil "~D" d))
+	       (when (<= (incf bad) 3)
+		 (format t "~&  ~D: ~S~%" d (digits-string d))))))
+      (dotimes (n 18)
+	(check (expt 10 n))
+	(check (1- (expt 10 (1+ n)))))
+      (dolist (n '(29 30 31 32))
+	(check (1- (ash 1 n)))
+	(check (ash 1 n)))
+      (dotimes (i count)
+	(check (random (expt 10 (1+ (random 18)))))))
+    (format t "~&~D wrong of ~D~%" bad total)))
+
+(defun time-digits-string (&optional (n 1000000))
+  (dolist (d '(1 123456789 12345678901234567))
+    (format t "~&digits-string ~D~%" d)
+    (time (dotimes (i n)
+	    (digits-string d)))))
+
+(defun compare-shortest (&optional (count 100000))
+  "Time USCALE-FLOAT-DIGITS against FLONUM-TO-DIGITS on the same floats."
+  (flet ((run (label generator)
+	   (let ((data (make-array count))
+		 (differ 0))
+	     (dotimes (i count)
+	       (let ((f (funcall generator)))
+		 (setf (svref data i) f)
+		 (multiple-value-bind (k digits)
+		     (uscale-float-digits f)
+		   (multiple-value-bind (k2 digits2)
+		       (lisp::flonum-to-digits f)
+		     (unless (and (= k k2)
+				  (string= digits digits2))
+		       (incf differ))))))
+	     (format t "~&~%;;; ~A: ~D of ~D differ~%" label differ count)
+	     (format t "~&;;; ~A, uscale-float-digits~%" label)
+	     (time (dotimes (i count)
+		     (uscale-float-digits (svref data i))))
+	     (format t "~&;;; ~A, flonum-to-digits~%" label)
+	     (time (dotimes (i count)
+		     (lisp::flonum-to-digits (svref data i)))))))
+    (run "Random doubles"
+	 #'(lambda ()
+	     (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
+				       (random (ash 1 32)))))
+    (run "Doubles, 1 to 1000"
+	 #'(lambda ()
+	     (+ 1 (random 999d0))))
+    (run "Short doubles"
+	 #'(lambda ()
+	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+		     'double-float)))
+    (run "Random singles"
+	 #'(lambda ()
+	     (kernel:make-single-float (+ #x00800000 (random #x7f000000)))))
+    (run "Singles, 1 to 1000"
+	 #'(lambda ()
+	     (+ 1 (random 999f0))))
+    (run "Short singles"
+	 #'(lambda ()
+	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+		     'single-float)))))
+
