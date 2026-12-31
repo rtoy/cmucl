@@ -1285,3 +1285,66 @@
     (time (dotimes (i n)
 	    (short x)))))
 
+
+
+;;; Tests for FIXED-WIDTH.
+
+(in-package "USCALE-PRINTER")
+
+(defun correct-fixed-width-p (f n d p)
+  "True if D*10^P is F rounded to N digits, with ties to even.  Uses only
+  exact arithmetic."
+  (let ((v (rational f)))
+    (and (<= (expt 10 (1- n)) d (1- (expt 10 n)))
+	 (= d (round v (expt 10 p)))
+	 ;; One more place would give more than N digits.
+	 (>= (round v (expt 10 (1- p))) (expt 10 n)))))
+
+(defun check-fixed-width (&optional (count 100000))
+  "Check FIXED-WIDTH on COUNT doubles of each kind, each with a random
+  number of digits."
+  (flet ((check (label count generator)
+	   (let ((bad 0))
+	     (dotimes (i count)
+	       (let ((f (funcall generator i))
+		     (n (1+ (random 18))))
+		 (multiple-value-bind (d p)
+		     (fixed-width f n)
+		   (unless (correct-fixed-width-p f n d p)
+		     (when (<= (incf bad) 3)
+		       (format t "~&  ~S to ~D digits: ~D ~D~%" f n d p))))))
+	     (format t "~&~A: ~D wrong of ~D~%" label bad count))))
+    (check "Random" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
+					 (random (ash 1 32)))))
+    (check "Short decimals" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+		       'double-float)))
+    ;; Small multiples of 1/2 to 1/64, many of which are exact ties.
+    (check "Ties" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 6))))
+		       'double-float)))
+    ;; Just below a power of 10, so rounding often adds a digit.
+    (check "Carries" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (coerce (* (- 1 (expt 10 (- (1+ (random 16)))))
+			  (expt 10 (- (random 600) 300)))
+		       'double-float)))
+    (check "Powers of 10" 617
+	   #'(lambda (i)
+	       (coerce (expt 10 (- i 308)) 'double-float)))
+    (check "Denormals" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-double-float (random (ash 1 (random 21)))
+					 (1+ (random (1- (ash 1 32)))))))
+    (check "Powers of 2" 2046
+	   #'(lambda (i)
+	       (kernel:make-double-float (ash (1+ i) 20) 0)))))
