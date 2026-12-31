@@ -744,43 +744,6 @@
 (deftype word ()
   `(unsigned-byte 32)))
 
-#+nil
-(defun trim-zeros (x p)
-  "Remove up to 16 trailing zeros from X*10^P."
-  (declare (type (unsigned-byte 64) x)
-	   (type fixnum p))
-  (flet ((cut (n inverse)
-	   ;; If X is a multiple of 10^N, remove N zeros and return true.
-	   (let ((d (rotate-right-64 (ldb (byte 64 0) (* x inverse)) n)))
-	     (when (<= d (floor (1- (ash 1 64)) (expt 10 n)))
-	       (setf x d)
-	       (incf p n)
-	       t))))
-    (when (cut 1 #xcccccccccccccccd)
-      (cut 8 #xc767074b22e90e21)
-      (cut 4 #xd288ce703afb7e91)
-      (cut 2 #x8f5c28f5c28f5c29)
-      (cut 1 #xcccccccccccccccd))
-    (values x p)))
-
-#+nil
-(defun trim-zeros (x p)
-  "Remove the trailing zeros from X*10^P.  X must be positive."
-  (declare (type (unsigned-byte 64) x)
-	   (type fixnum p))
-  (multiple-value-bind (quot rem)
-      (truncate x 100000000)
-    (when (zerop rem)
-      (setf x quot)
-      (incf p 8)))
-  (loop
-    (multiple-value-bind (quot rem)
-	(truncate x 10)
-      (unless (zerop rem)
-	(return (values x p)))
-      (setf x quot)
-      (incf p))))
-
 (declaim (inline trim-zeros-words))
 (defun trim-zeros-words (x-hi x-lo p)
   "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
@@ -826,11 +789,6 @@
       (values (ash m b)
 	      (- e b)))))
 
-
-(defun uround (u)
-  (declare (type unrounded u))
-  (ash (+ u 1 (logand 1 (ash u -2)))
-       -2))
 
 (declaim (inline shift-right-2 uceil-nudge ufloor-nudge))
 (defun shift-right-2 (hi lo)
@@ -920,17 +878,6 @@
 		  (logior (ash hi (- 32 s))
 			  sticky))))))
 
-(defun udiv (u d)
-  (declare (type unrounded u)
-	   (type (unsigned-byte 64) d))
-  (multiple-value-bind (q r)
-      (floor u d)
-    (logior q
-	    (logand u 1)
-	    (if (zerop r)
-		0
-		1))))
-
 ;; Floor of log10(2^x)
 (defun log10-pow-2 (x)
   (declare (type (integer -1650 1650) x))
@@ -968,22 +915,6 @@
   "Element N is 10^N.")
 
 
-#+nil
-(defun fixed-width (f n)
-  (declare (double-float f)
-	   (type (integer 1 18) n))
-  (multiple-value-bind (m e)
-      (unpack64 f)
-    (let ((p (- n 1 (log10-pow-2 (+ e 63)))))
-      (multiple-value-bind (hi lo s)
-	  (prescale e p (log2-pow-10 p))
-	(let* ((u (uscale m hi lo s))
-	       (d (uround u)))
-	  (when (>= d (aref +uint64-pow10+ n))
-	    (setf d (uround (udiv u 10)))
-	    (decf p))
-	  (values d (- p)))))))
-
 (declaim (inline udiv-10-words))
 (defun udiv-10-words (u-hi u-lo)
   "Divide the unrounded U by 10, giving an unrounded result."
@@ -999,7 +930,8 @@
 
 (defun fixed-width (f n)
   "Return integers D and P such that D*10^P is F rounded to N digits, with
-  ties to even.  F must be positive and finite."
+  ties to even.  F must be a positive, finite single-float or
+  double-float."
   (declare (type (or single-float double-float) f)
 	   (type (integer 1 18) n))
   (multiple-value-bind (m e)
@@ -1234,7 +1166,7 @@
 	 (>= (round v (expt 10 (1- p))) (expt 10 n)))))
 
 (defun check-fixed-width (&optional (count 100000))
-  "Check FIXED-WIDTH on COUNT doubles of each kind, each with a random
+  "Check FIXED-WIDTH on COUNT floats of each kind, each with a random
   number of digits."
   (flet ((check (label count generator)
 	   (let ((bad 0))
@@ -1247,37 +1179,53 @@
 		     (when (<= (incf bad) 3)
 		       (format t "~&  ~S to ~D digits: ~D ~D~%" f n d p))))))
 	     (format t "~&~A: ~D wrong of ~D~%" label bad count))))
-    (check "Random" count
+    (check "Double random" count
 	   #'(lambda (i)
 	       (declare (ignore i))
 	       (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
 					 (random (ash 1 32)))))
-    (check "Short decimals" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
-		       'double-float)))
-    ;; Small multiples of 1/2 to 1/64, many of which are exact ties.
-    (check "Ties" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 6))))
-		       'double-float)))
-    ;; Just below a power of 10, so rounding often adds a digit.
-    (check "Carries" count
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (coerce (* (- 1 (expt 10 (- (1+ (random 16)))))
-			  (expt 10 (- (random 600) 300)))
-		       'double-float)))
-    (check "Powers of 10" 617
-	   #'(lambda (i)
-	       (coerce (expt 10 (- i 308)) 'double-float)))
-    (check "Denormals" count
+    (check "Double denormals" count
 	   #'(lambda (i)
 	       (declare (ignore i))
 	       (kernel:make-double-float (random (ash 1 (random 21)))
 					 (1+ (random (1- (ash 1 32)))))))
-    (check "Powers of 2" 2046
+    (check "Double powers of 2" 2046
 	   #'(lambda (i)
-	       (kernel:make-double-float (ash (1+ i) 20) 0)))))
+	       (kernel:make-double-float (ash (1+ i) 20) 0)))
+    (check "Single random" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-single-float (+ #x00800000 (random #x7f000000)))))
+    (check "Single denormals" count
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-single-float
+		(1+ (random (1- (ash 1 (1+ (random 23)))))))))
+    (check "Single powers of 2" 254
+	   #'(lambda (i)
+	       (kernel:make-single-float (ash (1+ i) 23))))
+    (loop for (type max-exponent max-nines) in '((double-float 300 16)
+						 (single-float 37 7))
+	  do
+	     (check (format nil "~A short decimals" type) count
+		    #'(lambda (i)
+			(declare (ignore i))
+			(coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+				type)))
+	     ;; Small multiples of 1/2 to 1/64, many of which are exact ties.
+	     (check (format nil "~A ties" type) count
+		    #'(lambda (i)
+			(declare (ignore i))
+			(coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 6))))
+				type)))
+	     ;; Just below a power of 10, so rounding often adds a digit.
+	     (check (format nil "~A carries" type) count
+		    #'(lambda (i)
+			(declare (ignore i))
+			(coerce (* (- 1 (expt 10 (- (1+ (random max-nines)))))
+				   (expt 10 (- (random (* 2 max-exponent))
+					       max-exponent)))
+				type)))
+	     (check (format nil "~A powers of 10" type) (1+ (* 2 max-exponent))
+		    #'(lambda (i)
+			(coerce (expt 10 (- i max-exponent)) type))))))
