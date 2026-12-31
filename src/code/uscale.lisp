@@ -826,11 +826,14 @@
 
 ;; Return M and E such that F = M*2^E and M has exactly 64 bits
 (defun unpack64 (f)
-  (declare (type (double-float (0d0)) f))
+  "Return M and E such that F = M*2^E and M has exactly 64 bits."
+  (declare (type (or single-float double-float) f))
   (multiple-value-bind (m e)
       (integer-decode-float f)
-    (values (ash m 11)
-	    (- e 11))))
+    (let ((b (- 64 (float-digits f))))
+      (values (ash m b)
+	      (- e b)))))
+
 
 (defun ufloor (u)
   (declare (type unrounded u))
@@ -1056,54 +1059,70 @@
 (defun parse (d p)
   )
 
+
 (defun short (f)
-  (declare (double-float f))
-  (multiple-value-bind (m e)
-      (unpack64 f)
-    (let ((p 0)
-	  (min 0)
-	  (b 11))
-      (cond ((and (= m (ash 1 63))
-		  (> e -1085))
-	     (setf p (- (skewed (+ e b)))
-		   min (- m (ash 1 (- b 2)))))
-	    (t
-	     (when (< e -1085)
-	       (setf b (+ 11 (- -1085 e))))
-	     (setf p (- (log10-pow-2 (+ e b)))
-		   min (- m (ash 1 (- b 1))))))
-      (let ((max (+ m (ash 1 (- b 1))))
-	    (odd (if (logbitp b m) 1 0)))
-	(multiple-value-bind (pre-hi pre-lo pre-s)
-	    (prescale e p (log2-pow-10 p))
-	  (multiple-value-bind (dmin-hi dmin-lo)
-	      (multiple-value-bind (hi lo)
-		  (uscale-words min pre-hi pre-lo pre-s)
-		(uceil-nudge hi lo odd))
-	    (multiple-value-bind (dmax-hi dmax-lo)
-		(multiple-value-bind (hi lo)
-		    (uscale-words max pre-hi pre-lo pre-s)
-		  (ufloor-nudge hi lo odd))
-	      ;; The interval is less than 10 wide, so the low words are
-	      ;; enough to get its width.
-	      (let ((width (values (bignum::%subtract-with-borrow
-				    dmax-lo dmin-lo 1))))
-		(multiple-value-bind (q-hi rem)
-		    (truncate dmax-hi 10)
-		  (multiple-value-bind (q-lo rem)
-		      (bignum::%floor rem dmax-lo 10)
-		    (cond ((<= rem width)
-			   (trim-zeros-words q-hi q-lo (- 1 p)))
-			  ((zerop width)
-			   (values (logior (ash dmin-hi 32) dmin-lo)
-				   (- p)))
-			  (t
-			   (multiple-value-bind (hi lo)
-			       (uscale-words m pre-hi pre-lo pre-s)
-			     (multiple-value-bind (d-hi d-lo)
-				 (uround-words hi lo)
-			       (values (logior (ash d-hi 32) d-lo)
-				       (- p))))))))))))))))
+  "Return integers D and P such that D*10^P is the shortest decimal that
+  reads back as F, and the closest to F of that length.  F must be a
+  positive, finite single-float or double-float."
+  (flet ((digits (m e b min-e)
+	   ;; B is the number of zero bits at the bottom of M in a normal
+	   ;; float, and MIN-E is the smallest E of one.
+	   (declare (type (unsigned-byte 64) m)
+		    (type (integer -1137 960) e)
+		    (type (integer 11 63) b)
+		    (type (integer -1085 -189) min-e))
+	   (let ((p 0)
+		 (min 0))
+	     (cond ((and (= m (ash 1 63))
+			 (> e min-e))
+		    (setf p (- (skewed (+ e b)))
+			  min (- m (ash 1 (- b 2)))))
+		   (t
+		    (when (< e min-e)
+		      (incf b (- min-e e)))
+		    (setf p (- (log10-pow-2 (+ e b)))
+			  min (- m (ash 1 (- b 1))))))
+	     (let ((max (+ m (ash 1 (- b 1))))
+		   (odd (if (logbitp b m) 1 0)))
+	       (multiple-value-bind (pre-hi pre-lo pre-s)
+		   (prescale e p (log2-pow-10 p))
+		 (multiple-value-bind (dmin-hi dmin-lo)
+		     (multiple-value-bind (hi lo)
+			 (uscale-words min pre-hi pre-lo pre-s)
+		       (uceil-nudge hi lo odd))
+		   (multiple-value-bind (dmax-hi dmax-lo)
+		       (multiple-value-bind (hi lo)
+			   (uscale-words max pre-hi pre-lo pre-s)
+			 (ufloor-nudge hi lo odd))
+		     ;; The interval is less than 10 wide, so the low words
+		     ;; are enough to get its width.
+		     (let ((width (values (bignum::%subtract-with-borrow
+					   dmax-lo dmin-lo 1))))
+		       (multiple-value-bind (q-hi rem)
+			   (truncate dmax-hi 10)
+			 (multiple-value-bind (q-lo rem)
+			     (bignum::%floor rem dmax-lo 10)
+			   (cond ((<= rem width)
+				  (trim-zeros-words q-hi q-lo (- 1 p)))
+				 ((zerop width)
+				  (values (logior (ash dmin-hi 32) dmin-lo)
+					  (- p)))
+				 (t
+				  (multiple-value-bind (hi lo)
+				      (uscale-words m pre-hi pre-lo pre-s)
+				    (multiple-value-bind (d-hi d-lo)
+					(uround-words hi lo)
+				      (values (logior (ash d-hi 32) d-lo)
+					      (- p))))))))))))))))
+    (etypecase f
+      (single-float
+       (multiple-value-bind (m e)
+	   (unpack64 f)
+	 (digits m e 40 -189)))
+      (double-float
+       (multiple-value-bind (m e)
+	   (unpack64 f)
+	 (digits m e 11 -1085))))))
 
 (defparameter +i2a+
   (with-output-to-string (s)
@@ -1142,35 +1161,39 @@
   closest to F of that length.  Uses only exact arithmetic."
   (multiple-value-bind (m e)
       (integer-decode-float f)
-    ;; Undo the normalization of denormals.
-    (when (< e -1074)
-      (setf m (ash m (+ e 1074)))
-      (setf e -1074))
-    (let* ((v (rational f))
-	   (half (/ (expt 2 e) 2))
-	   (low (- v (if (and (= m (ash 1 52)) (> e -1074))
-			 (/ half 2)
-			 half)))
-	   (high (+ v half)))
-      (flet ((inside (x)
-	       (if (evenp m)
-		   (<= low x high)
-		   (< low x high)))
-	     (distance (x)
-	       (abs (- x v))))
-	(let* ((unit (expt 10 p))
-	       (x (* d unit))
-	       (ten (* 10 unit)))
-	  (and (inside x)
-	       ;; No multiple of 10^(P+1) works, so nothing is shorter.
-	       (not (inside (* ten (floor v ten))))
-	       (not (inside (* ten (ceiling v ten))))
-	       ;; Neither neighbor is a better choice.
-	       (notany #'(lambda (y)
-			   (and (inside y)
-				(< (distance y) (distance x))))
-		       (list (- x unit) (+ x unit)))))))))
-
+    (let ((min-e (etypecase f
+		   (single-float -149)
+		   (double-float -1074))))
+      ;; Undo the normalization of denormals.
+      (when (< e min-e)
+	(setf m (ash m (- e min-e)))
+	(setf e min-e))
+      (let* ((v (rational f))
+	     (half (/ (expt 2 e) 2))
+	     (low (- v (if (and (= m (ash 1 (1- (float-digits f))))
+				(> e min-e))
+			   (/ half 2)
+			   half)))
+	     (high (+ v half)))
+	(flet ((inside (x)
+		 (if (evenp m)
+		     (<= low x high)
+		     (< low x high)))
+	       (distance (x)
+		 (abs (- x v))))
+	  (let* ((unit (expt 10 p))
+		 (x (* d unit))
+		 (ten (* 10 unit)))
+	    (and (inside x)
+		 ;; No multiple of 10^(P+1) works, so nothing is shorter.
+		 (not (inside (* ten (floor v ten))))
+		 (not (inside (* ten (ceiling v ten))))
+		 ;; Neither neighbor is a better choice.
+		 (notany #'(lambda (y)
+			     (and (inside y)
+				  (< (distance y) (distance x))))
+			 (list (- x unit) (+ x unit))))))))))
+ 
 (defun check-short (&optional (n 100000))
   (flet ((check (label count generator)
 	   (let ((bad 0))
@@ -1182,29 +1205,42 @@
 		     (when (<= (incf bad) 3)
 		       (format t "~&  ~S: ~D ~D~%" f d p))))))
 	     (format t "~&~A: ~D wrong of ~D~%" label bad count))))
-    (check "Random" n
+    (check "Double random" n
 	   #'(lambda (i)
 	       (declare (ignore i))
 	       (kernel:make-double-float (+ #x00100000 (random #x7fe00000))
 					 (random (ash 1 32)))))
-    (check "Short decimals" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
-		       'double-float)))
-    (check "Integers" n
-	   #'(lambda (i)
-	       (declare (ignore i))
-	       (coerce (1+ (random (ash 1 (1+ (random 60)))))
-		       'double-float)))
-    (check "Denormals" n
+    (check "Double denormals" n
 	   #'(lambda (i)
 	       (declare (ignore i))
 	       (kernel:make-double-float (random (ash 1 (random 21)))
 					 (1+ (random (1- (ash 1 32)))))))
-    (check "Powers of 2" 2046
+    (check "Double powers of 2" 2046
 	   #'(lambda (i)
-	       (kernel:make-double-float (ash (1+ i) 20) 0)))))
+	       (kernel:make-double-float (ash (1+ i) 20) 0)))
+    (check "Single random" n
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-single-float (+ #x00800000 (random #x7f000000)))))
+    (check "Single denormals" n
+	   #'(lambda (i)
+	       (declare (ignore i))
+	       (kernel:make-single-float
+		(1+ (random (1- (ash 1 (1+ (random 23)))))))))
+    (check "Single powers of 2" 254
+	   #'(lambda (i)
+	       (kernel:make-single-float (ash (1+ i) 23))))
+    (dolist (type '(double-float single-float))
+      (check (format nil "~A short decimals" type) n
+	     #'(lambda (i)
+		 (declare (ignore i))
+		 (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+			 type)))
+      (check (format nil "~A integers" type) n
+	     #'(lambda (i)
+		 (declare (ignore i))
+		 (coerce (1+ (random (ash 1 (1+ (random 60)))))
+			 type))))))
 
 
 ;;(check-short)
@@ -1240,3 +1276,10 @@
 			    #.(ldb (byte 32 0) 10000000000000000)
 			    0)))
   )
+
+(defun time-short (&optional (n 1000000))
+  (dolist (x '(0.1d0 2.2250738585072014d-308 0.1f0 3.4028235f38))
+    (format t "~&short ~S~%" x)
+    (time (dotimes (i n)
+	    (short x)))))
+
