@@ -815,13 +815,8 @@
 		 (setf scale (truncate scale 10))
 		 (incf p))))))))
 
-;; Return M and E such that F = M*2^E and M has exactly 64 bits
-(defun unpack64 (f)
-  (declare (type (double-float (0d0)) f))
-  (multiple-value-bind (m e)
-      (integer-decode-float f)
-    (values (ash m 11)
-	    (- e 11))))
+(declaim (inline ufloor uceil unudge uround skewed
+		 log10-pow-2 log2-pow-10 prescale unpack64))
 
 (eval-when (:compile-toplevel :execute :load-toplevel)
 (deftype unrounded ()
@@ -829,8 +824,13 @@
 (deftype word ()
   `(unsigned-byte 32)))
 
-(declaim (inline ufloor uceil unudge uround skewed
-		 log10-pow-2 log2-pow-10 prescale unpack64))
+;; Return M and E such that F = M*2^E and M has exactly 64 bits
+(defun unpack64 (f)
+  (declare (type (double-float (0d0)) f))
+  (multiple-value-bind (m e)
+      (integer-decode-float f)
+    (values (ash m 11)
+	    (- e 11))))
 
 (defun ufloor (u)
   (declare (type unrounded u))
@@ -847,6 +847,13 @@
   (ash (+ u 1 (logand 1 (ash u -2)))
        -2))
 
+(declaim (inline shift-right-2 uceil-nudge ufloor-nudge))
+(defun shift-right-2 (hi lo)
+  (declare (type word hi lo))
+  (values (ash hi -2)
+	  (logior (ash lo -2)
+		  (ash (logand hi 3) 30))))
+
 (declaim (inline uround-words))
 (defun uround-words (u-hi u-lo)
   "Round the unrounded U to nearest, with ties to even."
@@ -855,14 +862,6 @@
       (bignum::%add-with-carry u-lo (+ 1 (ldb (byte 1 2) u-lo)) 0)
     (shift-right-2 (values (bignum::%add-with-carry u-hi 0 carry))
 		   lo)))
-
-(declaim (inline shift-right-2 uceil-nudge ufloor-nudge))
-
-(defun shift-right-2 (hi lo)
-  (declare (type word hi lo))
-  (values (ash hi -2)
-	  (logior (ash lo -2)
-		  (ash (logand hi 3) 30))))
 
 (defun uceil-nudge (u-hi u-lo odd)
   (declare (type word u-hi u-lo)
@@ -879,26 +878,6 @@
       (bignum::%subtract-with-borrow u-lo odd 1)
     (shift-right-2 (values (bignum::%subtract-with-borrow u-hi 0 borrow))
 		   lo)))
-
-(declaim (inline multiply-words))
-(defun multiply-words (x y)
-  "The four words of X*Y, most significant first.  X and Y must be at
-  least 2^32."
-  (declare (type (unsigned-byte 64) x y))
-  (let ((x1 (bignum::%bignum-ref x 1))
-	(x0 (bignum::%bignum-ref x 0))
-	(y1 (bignum::%bignum-ref y 1))
-	(y0 (bignum::%bignum-ref y 0)))
-    (multiple-value-bind (p1 r0)
-	(bignum::%multiply x0 y0)
-      (multiple-value-bind (p2 p1)
-	  (bignum::%multiply-and-add x0 y1 p1)
-	(multiple-value-bind (carry r1)
-	    (bignum::%multiply-and-add x1 y0 p1)
-	  (multiple-value-bind (r3 r2)
-	      (bignum::%multiply-and-add x1 y1 p2 carry)
-	    (values r3 r2 r1 r0)))))))
-
 
 (declaim (inline uscale-words))
 (declaim (inline multiply-words))
@@ -1076,57 +1055,6 @@
 #+nil
 (defun parse (d p)
   )
-
-#+nil
-(defun short (f)
-  (declare (double-float f))
-  (multiple-value-bind (m e)
-      (unpack64 f)
-    (let ((p 0)
-	  (min 0)
-	  (b 11))
-      (cond ((and (= m (ash 1 63))
-		  (> e -1085))
-	     (setf p (- (skewed (+ e b)))
-		   min (- m (ash 1 (- b 2)))))
-	    (t
-	     (when (< e -1085)
-	       (setf b (+ 11 (- -1085 e))))
-	     (setf p (- (log10-pow-2 (+ e b)))
-		   min (- m (ash 1 (- b 1))))))
-      (let ((max (+ m (ash 1 (- b 1))))
-	    (odd #+nil
-		 (logand (ash m (- b))
-			 1)
-		 (if (logbitp b m) 1 0)))
-	(multiple-value-bind (pre-hi pre-lo pre-s)
-    (prescale e p (log2-pow-10 p))
-  (let ((dmin (uceil (unudge (uscale min pre-hi pre-lo pre-s)
-			     odd)))
-	(dmax (ufloor (unudge (uscale max pre-hi pre-lo pre-s)
-			      (- odd)))))
-    (multiple-value-bind (q rem)
-	(floor dmax 10)
-      (when (<= rem (- dmax dmin))
-	(return-from short (trim-zeros q (- 1 p)))))
-    (let ((d dmin))
-      (when (< d dmax)
-	(setf d (uround (uscale m pre-hi pre-lo pre-s))))
-      (values d (- p)))))
-	(multiple-value-bind (pre-hi pre-lo pre-s)
-	    (prescale e p (log2-pow-10 p))
-	  (let* ((dmin (uceil (unudge (uscale min pre-hi pre-lo pre-s)
-				     odd)))
-		 (dmax (ufloor (unudge (uscale max pre-hi pre-lo pre-s)
-				       (- odd))))
-		 (q (floor dmax 10))
-		 (d0 (* 10 q)))
-	    (when (>= d0 dmin)
-	      (return-from short (trim-zeros q (- (- p 1)))))
-	    (let ((d dmin))
-	      (when (< d dmax)
-		(setf d (uround (uscale m pre-hi pre-lo pre-s))))
-	      (values d (- p)))))))))
 
 (defun short (f)
   (declare (double-float f))
