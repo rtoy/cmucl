@@ -12,7 +12,35 @@
 ;;;;   Use of this source code is governed by a BSD-style license that
 ;;;;   can be found in the LICENSE file.
 ;;;;
+;;;; That LICENSE file is
 ;;;;
+;;;;   Copyright (c) 2009 The Go Authors. All rights reserved.
+;;;;
+;;;;   Redistribution and use in source and binary forms, with or without
+;;;;   modification, are permitted provided that the following conditions are
+;;;;   met:
+;;;;
+;;;;      * Redistributions of source code must retain the above copyright
+;;;;   notice, this list of conditions and the following disclaimer.
+;;;;      * Redistributions in binary form must reproduce the above
+;;;;   copyright notice, this list of conditions and the following disclaimer
+;;;;   in the documentation and/or other materials provided with the
+;;;;   distribution.
+;;;;      * Neither the name of Google Inc. nor the names of its
+;;;;   contributors may be used to endorse or promote products derived from
+;;;;   this software without specific prior written permission.
+;;;;
+;;;;   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+;;;;   "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+;;;;   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+;;;;   A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+;;;;   OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+;;;;   SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+;;;;   LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+;;;;   DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+;;;;   THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+;;;;   (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+;;;;   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 (in-package "USCALE-PRINTER")
@@ -25,6 +53,8 @@
 ;;;   Copyright 2025 The Go Authors. All rights reserved.
 ;;;   Use of this source code is governed by a BSD-style license that
 ;;;   can be found in the LICENSE file.
+;;;
+;;; See the beginning of this file for the license.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +pow10-min+ -348)
@@ -751,7 +781,7 @@
 (declaim (inline unpack64 shift-right-2 log10-pow-2 log2-pow-10))
 
 (declaim (ext:start-block short fixed-width digits-string
-			  uscale-float-digits))
+			  uscale-float-digits uscale-fixed-digits))
 
 (defun trim-zeros-words (x-hi x-lo p)
   "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
@@ -946,6 +976,26 @@
 		(decf p))
 	      (values d (- p)))))))))
 
+(defun fixed-position (f position)
+  "Return the integer D such that D*10^POSITION is F rounded to a multiple
+  of 10^POSITION, with ties to even.  F must be positive and finite, and D
+  must be less than 10^18."
+  (declare (type (or single-float double-float) f)
+	   (type (integer #.(- +pow10-max+) #.(- +pow10-min+)) position))
+  (multiple-value-bind (m e)
+      (unpack64 f)
+    (let ((p (- position)))
+      (multiple-value-bind (pre-hi pre-lo pre-s)
+	  (prescale e p (log2-pow-10 p))
+	(if (> pre-s 63)
+	    ;; F is less than 10^POSITION/4.
+	    0
+	    (multiple-value-bind (hi lo)
+		(uscale-words m pre-hi pre-lo pre-s)
+	      (multiple-value-bind (d-hi d-lo)
+		  (uround-words hi lo)
+		(logior (ash d-hi 32) d-lo))))))))
+
 (defun short (f)
   "Return integers D and P such that D*10^P is the shortest decimal that
   reads back as F, and the closest to F of that length.  F must be a
@@ -1053,6 +1103,45 @@
     (let ((digits (digits-string d)))
       (values (+ p (length digits))
 	      digits))))
+
+(defun uscale-fixed-digits (f position relativep)
+  "Return the position of the decimal point and the digit string of F
+  rounded to a multiple of 10^POSITION, with ties to even.  If RELATIVEP is
+  true, POSITION is instead the number of digits wanted, counting from the
+  decimal point if F is less than 1.  There are no trailing zeros, and no
+  more digits than needed to read back as F.  If F rounds to zero, there
+  is one digit, which is beyond the last place wanted."
+  (multiple-value-bind (d p)
+      (short f)
+    (let* ((digits (digits-string d))
+	   (k (+ p (length digits))))
+      (flet ((digits-at (position)
+	       (if (>= p position)
+		   (values k digits)
+		   (let ((d (if (< k position)
+				0
+				(fixed-position f position))))
+		     (if (zerop d)
+			 (let ((k (if (string= digits "1")
+				      k
+				      (min (1+ k) position))))
+			   (values k
+				   (digits-string (fixed-position f (1- k)))))
+			 (let ((digits (digits-string d)))
+			   (values (+ position (length digits))
+				   (string-right-trim "0" digits))))))))
+	(if relativep
+	    (let ((int-digits (max k 0)))
+	      (multiple-value-bind (new-k new-digits)
+		  (digits-at (- int-digits position))
+		;; If rounding gave another digit before the point, use
+		;; one more place, so the number of digits is the same
+		;; as when it doesn't.
+		(if (or (minusp position)
+			(> new-k int-digits))
+		    (digits-at (- int-digits position 1))
+		    (values new-k new-digits))))
+	    (digits-at position))))))
 
 (declaim (ext:end-block))
 
@@ -1305,3 +1394,65 @@
 	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
 		     'single-float)))))
 
+(defun check-fixed-digits (&optional (count 100000))
+  "Check USCALE-FIXED-DIGITS with random positions.  The result must be F
+  correctly rounded, or the shortest digits of F if those stop sooner."
+  (flet ((value (k digits)
+	   (* (parse-integer digits)
+	      (expt 10 (- k (length digits)))))
+	 (random-double ()
+	   (kernel:make-double-float (random #x7ff00000)
+				     (1+ (random (1- (ash 1 32))))))
+	 (random-single ()
+	   (kernel:make-single-float (1+ (random (1- #x7f800000)))))
+	 (tie ()
+	   (coerce (/ (1+ (random 10000)) (ash 1 (1+ (random 8))))
+		   (if (zerop (random 2)) 'single-float 'double-float))))
+    (loop for (label generator) in (list (list "Doubles" #'random-double)
+					 (list "Singles" #'random-single)
+					 (list "Ties" #'tie))
+	  do
+	     (let ((bad 0))
+	       (dotimes (i count)
+		 (let ((f (funcall generator)))
+		   (multiple-value-bind (k digits)
+		       (uscale-float-digits f)
+		     (let* ((position (- k (random 20)))
+			    (unit (expt 10 position))
+			    (rounded (* unit (round (rational f) unit)))
+			    (expected (if (>= (- k (length digits)) position)
+					  (value k digits)
+					  rounded)))
+		       (multiple-value-bind (new-k new-digits)
+			   (uscale-fixed-digits f position nil)
+			 (unless (if (zerop expected)
+				     (<= new-k position)
+				     (= (value new-k new-digits) expected))
+			   (when (<= (incf bad) 3)
+			     (format t "~&  ~S at ~D: ~D ~S~%"
+				     f position new-k new-digits))))))))
+	       (format t "~&~A: ~D wrong of ~D~%" label bad count)))))
+
+(defun compare-format (&optional (count 100000))
+  "Time ~,3F and ~,6E with USCALE-FIXED-DIGITS and with Burger-Dybvig."
+  (let ((data (make-array count))
+	(new #'lisp::flonum-to-digits)
+	(lisp::*enable-package-locked-errors* nil))
+    (dotimes (i count)
+      (setf (svref data i) (+ 1 (random 999d0))))
+    (unwind-protect
+	 (loop for (label function) in (list (list "uscale" new)
+					     (list "Burger-Dybvig"
+						   #'lisp::burger-dybvig-digits))
+	       do
+		  (setf (fdefinition 'lisp::flonum-to-digits) function)
+		  (dolist (control '("~,3F" "~,6E"))
+		    (format t "~&~%;;; ~A, ~A~%" control label)
+		    (let ((total 0))
+		      (declare (fixnum total))
+		      (time (dotimes (i count)
+			      (incf total
+				    (length (format nil control
+						    (svref data i))))))
+		      (format t "~&;;; ~D characters~%" total))))
+      (setf (fdefinition 'lisp::flonum-to-digits) new))))
