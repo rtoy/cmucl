@@ -1677,7 +1677,7 @@
 ;; floating-point log approximation given in Burger and Dybvig.  This
 ;; is very noticeably faster for large and small numbers.  It is
 ;; slower for intermediate sized numbers.
-(defun accurate-scale-exponent (v)
+(defun burger-dybvig-scale-exponent (v)
   (declare (type float v))
   (if (zerop v)
       1
@@ -1741,6 +1741,17 @@
 			      s (* (expt float-radix (- 1 e)) 2)
 			      m+ float-radix)))
 		(scale r s m+))))))))
+
+;; For single-floats and double-floats, it's much faster to get the
+;; exponent from USCALE-FLOAT-DIGITS, even though it makes all the digits.
+;; That's not true of BURGER-DYBVIG-DIGITS, so double-double-floats use
+;; BURGER-DYBVIG-SCALE-EXPONENT.
+(defun accurate-scale-exponent (v)
+  (declare (type float v))
+  (if (and (typep v '(or single-float double-float))
+	   (not (zerop v)))
+      (values (uscale-printer:uscale-float-digits v))
+      (burger-dybvig-scale-exponent v)))
 
 ;;;Here we prevent the scale factor from shifting all significance out of
 ;;;a number to the right.  We allow insignificant zeroes to be shifted in

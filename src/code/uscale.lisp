@@ -1436,7 +1436,9 @@
 (defun compare-format (&optional (count 100000))
   "Time ~,3F and ~,6E with USCALE-FIXED-DIGITS and with Burger-Dybvig."
   (let ((data (make-array count))
-	(new #'lisp::flonum-to-digits)
+	;; Not #'LISP::FLONUM-TO-DIGITS, because the compiler assumes a
+	;; global function doesn't change and would look it up again.
+	(new (fdefinition 'lisp::flonum-to-digits))
 	(lisp::*enable-package-locked-errors* nil))
     (dotimes (i count)
       (setf (svref data i) (+ 1 (random 999d0))))
