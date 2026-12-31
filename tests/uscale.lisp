@@ -166,20 +166,20 @@
 #-amd64
 (define-test uscale.shortest
     (:tag :printer)
-  (assert-equal '() (check-shortest-random 1000))
-  (assert-equal '() (check-shortest-decimals 1000))
+  (assert-equal '() (check-shortest-random 10000))
+  (assert-equal '() (check-shortest-decimals 10000))
   (assert-equal '() (check-shortest-powers-of-2)))
 
 #-amd64
 (define-test uscale.fixed
     (:tag :printer)
-  (assert-equal '() (check-fixed-random 1000))
-  (assert-equal '() (check-fixed-ties 1000)))
+  (assert-equal '() (check-fixed-random 10000))
+  (assert-equal '() (check-fixed-ties 10000)))
 
 #-amd64
 (define-test uscale.digits-string
     (:tag :printer)
-  (assert-equal '() (check-digits-string 1000))
+  (assert-equal '() (check-digits-string 10000))
   (dotimes (n 18)
     (assert-true (digits-string-p (expt 10 n)))
     (assert-true (digits-string-p (1- (expt 10 (1+ n))))))
