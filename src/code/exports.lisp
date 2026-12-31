@@ -2331,7 +2331,9 @@
 	   "DO-FWRAPPERS"))
 
 (defpackage "USCALE-PRINTER"
-  (:use "COMMON-LISP"))
+  (:use "COMMON-LISP")
+  (:export "USCALE-FIXED-DIGITS"
+	   "USCALE-FLOAT-DIGITS"))
 
 (defpackage "UNICODE"
   (:use "COMMON-LISP")

@@ -1995,9 +1995,9 @@ radix-R.  If you have a power-list then pass it in as PL."
   (cond ((not (typep v '(or single-float double-float)))
 	 (burger-dybvig-digits v position relativep))
 	(position
-	 (uscale-printer::uscale-fixed-digits v position relativep))
+	 (uscale-printer:uscale-fixed-digits v position relativep))
 	(t
-	 (uscale-printer::uscale-float-digits v))))
+	 (uscale-printer:uscale-float-digits v))))
 
 
 (defun output-float-aux (x stream e-min e-max)
