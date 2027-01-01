@@ -921,7 +921,7 @@
        -21))
 
 (defun prescale (e p lp)
-  (declare (type (integer -1137 960) e)
+  (declare (type (integer -1163 1074) e)
 	   (type (integer #.+pow10-min+ #.+pow10-max+) p)
 	   (type (integer -1157 1152) lp))
   (assert (<= +pow10-min+ p +pow10-max+))
@@ -1227,3 +1227,157 @@
 		      (format t "~&;;; ~D characters~%" total))))
       (setf (fdefinition 'lisp::flonum-to-digits) new))))
 ||#
+
+
+(defun correct-parse-p (f d p)
+  "True if F is the double-float closest to D*10^P, with ties to even.  Uses
+  only exact arithmetic."
+  (let ((v (* d (expt 10 p))))
+    (multiple-value-bind (m e)
+	(integer-decode-float f)
+      ;; Undo the normalization of denormals.
+      (cond ((zerop m)
+	     (setf e -1074))
+	    ((< e -1074)
+	     (setf m (ash m (- e -1074)))
+	     (setf e -1074)))
+      (let* ((x (* m (expt 2 e)))
+	     (half (expt 2 (1- e)))
+	     (high (+ x half))
+	     ;; The next smaller float is closer to a power of 2.
+	     (low (- x (if (and (= m (ash 1 52))
+				(> e -1074))
+			   (/ half 2)
+			   half))))
+	(if (evenp m)
+	    (<= low v high)
+	    (< low v high))))))
+
+(defun check-parse (&optional (count 100000))
+  "Check PARSE on COUNT numbers of each kind."
+  (labels ((random-double ()
+	     (kernel:make-double-float (+ #x00100000 (random #x7fd00000))
+				       (random (ash 1 32))))
+	   (random-decimal (min max)
+	     ;; D*10^P between 10^(MIN-1) and 10^MAX, where D has 1 to 19
+	     ;; digits.
+	     (let* ((digits (1+ (random 19)))
+		    (low (expt 10 (1- digits))))
+	       (values (+ low (random (* 9 low)))
+		       (- (+ min (random (1+ (- max min))))
+			  digits))))
+	   (check (label generator)
+	     (let ((bad 0))
+	       (dotimes (i count)
+		 (multiple-value-bind (d p expected)
+		     (funcall generator)
+		   (let ((f (parse d p)))
+		     (unless (if expected
+				 (= f expected)
+				 (correct-parse-p f d p))
+		       (when (<= (incf bad) 3)
+			 (format t "~&  ~D ~D: ~S~%" d p f))))))
+	       (format t "~&~A: ~D wrong of ~D~%" label bad count))))
+    (check "Random"
+	   #'(lambda ()
+	       (random-decimal -306 308)))
+    (check "Denormals"
+	   #'(lambda ()
+	       (random-decimal -322 -307)))
+    ;; The shortest digits of a double must read back as the same double.
+    (check "Shortest digits"
+	   #'(lambda ()
+	       (let ((f (random-double)))
+		 (multiple-value-bind (d p)
+		     (short f)
+		   (values d p f)))))
+    ;; The 19 digits closest to halfway between two doubles, or one more or
+    ;; less.
+    (check "Near halfway"
+	   #'(lambda ()
+	       (let ((f (random-double)))
+		 (multiple-value-bind (m e)
+		     (integer-decode-float f)
+		   (let ((p (- (uscale-float-digits f) 19)))
+		     (values (+ (round (* (+ m 1/2) (expt 2 e))
+				       (expt 10 p))
+				(- (random 3) 1))
+			     p))))))
+    ;; 54-bit odd integers, and multiples of them by powers of 2, are
+    ;; exactly halfway.
+    (check "Ties"
+	   #'(lambda ()
+	       (values (ash (+ (ash 1 53) 1 (* 2 (random (ash 1 52))))
+			    (random 11))
+		       0)))))
+
+(defun compare-parse (&optional (count 100000))
+  "Time PARSE against what the reader does now to convert the same digits,
+  and against reading the whole number with READ-FROM-STRING."
+  (flet ((run (label generator)
+	   (let ((floats (make-array count))
+		 (strings (make-array count))
+		 (numbers (make-array count))
+		 (powers (make-array count))
+		 (exponents (make-array count))
+		 (divisors (make-array count))
+		 (differ 0))
+	     (dotimes (i count)
+	       (let ((f (funcall generator)))
+		 (setf (svref floats i) f)
+		 (setf (svref strings i) (prin1-to-string f))
+		 (multiple-value-bind (d p)
+		     (short f)
+		   ;; Split this up the way the reader does.  Numbers from
+		   ;; 10^-3 to 10^7 are printed without an exponent.
+		   (let ((fraction 0)
+			 (exponent 0))
+		     (cond ((<= 1d-3 f 1d7)
+			    (when (plusp p)
+			      (setf d (* d (expt 10 p)))
+			      (setf p 0))
+			    (setf fraction (- p)))
+			   (t
+			    (setf fraction (1- (length (digits-string d))))
+			    (setf exponent (+ p fraction))))
+		     (setf (svref numbers i) d)
+		     (setf (svref powers i) p)
+		     (setf (svref exponents i) exponent)
+		     (setf (svref divisors i) (expt 10 fraction))))
+		 (unless (= f
+			    (parse (svref numbers i) (svref powers i))
+			    (lisp::make-float-aux (svref exponents i)
+						  (svref numbers i)
+						  (svref divisors i)
+						  'double-float
+						  *standard-input*))
+		   (incf differ))))
+	     (format t "~&~%;;; ~A: ~D of ~D differ~%" label differ count)
+	     (format t "~&;;; ~A, parse~%" label)
+	     (time (dotimes (i count)
+		     (parse (svref numbers i) (svref powers i))))
+	     (format t "~&;;; ~A, make-float-aux~%" label)
+	     (time (dotimes (i count)
+		     (lisp::make-float-aux (svref exponents i)
+					   (svref numbers i)
+					   (svref divisors i)
+					   'double-float
+					   *standard-input*)))
+	     (format t "~&;;; ~A, read-from-string~%" label)
+	     (let ((bad 0))
+	       (time (dotimes (i count)
+		       (unless (= (read-from-string (svref strings i))
+				  (svref floats i))
+			 (incf bad))))
+	       (format t "~&;;; ~D read wrong~%" bad)))))
+    (run "Random doubles"
+	 #'(lambda ()
+	     (kernel:make-double-float (+ #x00100000 (random #x7fd00000))
+				       (random (ash 1 32)))))
+    (run "Doubles, 1 to 1000"
+	 #'(lambda ()
+	     (+ 1 (random 999d0))))
+    (run "Short doubles"
+	 #'(lambda ()
+	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
+		     'double-float)))))
