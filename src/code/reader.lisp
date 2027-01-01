@@ -1763,13 +1763,38 @@ the end of the stream."
 	       (scan ch nil)))))))
 
 
+;; Return NUMBER*10^POWER as a float of the given format if that can be done
+;; with the much faster USCALE-PRINTER::PARSE.  Otherwise, return NIL, and
+;; MAKE-FLOAT-AUX has to do it, which also signals any errors.
+;;
+;; FIXME: uscale.lisp only works if bignum digits have 32 bits, so amd64
+;; can't use it yet.
+(defun make-float-fast (number power float-format)
+  #+amd64
+  (declare (ignore number power float-format))
+  #+amd64
+  nil
+  #-amd64
+  (let ((format (case float-format
+		  ((short-float single-float) 'single-float)
+		  ((double-float long-float) 'double-float))))
+    (cond ((null format)
+	   nil)
+	  ((zerop number)
+	   (coerce 0 format))
+	  ((and (typep number '(unsigned-byte 64))
+		(<= uscale-printer::+pow10-min+
+		    power
+		    uscale-printer::+pow10-max+))
+	   (uscale-printer::parse number power format)))))
+
 (defun make-float (stream)
   ;; Assume that the contents of *read-buffer* are a legal float, with nothing
   ;; else after it.
   (read-unwind-read-buffer)
   (let ((negative-fraction nil)
         (number 0)
-        (divisor 1)
+        (fraction-digits 0)
         (negative-exponent nil)
         (exponent 0)
         (float-char ())
@@ -1791,14 +1816,16 @@ the end of the stream."
             (dig (and (not (eofp ch)) (digit-char-p ch))
                  (and (not (eofp ch)) (digit-char-p ch))))
            ((not dig) (setq char ch))
-        (setq divisor (* divisor 10))
+        (incf fraction-digits)
         (setq number (+ (* number 10) dig))))
     ;; Is there an exponent letter?
     (cond ((eofp char)
            ;; If not, we've read the whole number.
-           (let ((num (make-float-aux 0 number divisor
-                                      *read-default-float-format*
-				      stream)))
+           (let ((num (or (make-float-fast number (- fraction-digits)
+					   *read-default-float-format*)
+			  (make-float-aux 0 number (expt 10 fraction-digits)
+					  *read-default-float-format*
+					  stream))))
              (return-from make-float (if negative-fraction (- num) num))))
           ((exponent-letterp char)
            (setq float-char char)
@@ -1826,8 +1853,11 @@ the end of the stream."
 				  #+double-double
 				  (#\W 'kernel:double-double-float)))
                   num)
-	     (setq num (make-float-aux exponent number divisor
-				       float-format stream))
+	     (setq num (or (make-float-fast number (- exponent fraction-digits)
+					    float-format)
+			   (make-float-aux exponent number
+					   (expt 10 fraction-digits)
+					   float-format stream)))
 
 	     (return-from make-float (if negative-fraction
                                              (- num)

@@ -204,3 +204,113 @@
     ;; Rounding changes the exponent.
     (assert-equal "1.000d+1" (format nil "~,3E" 9.9996d0))
     (assert-equal "1.0d+23" (format nil "~E" 1d23))))
+
+#-amd64
+(define-test uscale.read
+    (:tag :reader)
+  (let ((*read-default-float-format* 'single-float))
+    (flet ((check (string expected)
+	     (assert-eql expected (read-from-string string))))
+      (check "123.456d0" (coerce 123456/1000 'double-float))
+      (check "-0.1" (- (coerce 1/10 'single-float)))
+      (check "0.0" (kernel:make-single-float 0))
+      (check "-0.0d0" (kernel:make-double-float (- (ash 1 31)) 0))
+      ;; Exactly halfway, so this is the double just below 10^23.
+      (check "1d23" (kernel:make-double-float #x44b52d02 #xc7e14af6))
+      ;; Just over halfway between two singles, but exactly halfway if
+      ;; rounded to a double first.
+      (check "1.000000059604644776" (kernel:make-single-float #x3f800001))
+      ;; The largest and smallest floats.
+      (check "1.7976931348623157d308" most-positive-double-float)
+      (check "3.4028235e38" most-positive-single-float)
+      (check "4.9d-324" least-positive-double-float)
+      (check "1.4e-45" least-positive-single-float)
+      ;; Too many digits for 64 bits.
+      (check "3.14159265358979323846264338327950288d0" pi)
+      (check "0.1000000000000000000000000000000d0"
+	     (coerce 1/10 'double-float)))
+    ;; These don't fit in a float.
+    (assert-error 'reader-error (read-from-string "1d309"))
+    (assert-error 'reader-error (read-from-string "2d308"))
+    (assert-error 'reader-error (read-from-string "1e39"))
+    (assert-error 'reader-error (read-from-string "1d-400"))
+    (assert-error 'reader-error (read-from-string "1d-324"))
+    (assert-error 'reader-error (read-from-string "1e-46"))))
+
+(defun check-parse-powers ()
+  "Check PARSE with the smallest and largest 64-bit integers and every power
+  of 10 in the table.  It must return NIL exactly when the result would
+  overflow or underflow to zero."
+  (loop for (format min max) in `((single-float ,(expt 2 -150)
+						,(* (1- (ash 1 25))
+						    (expt 2 103)))
+				  (double-float ,(expt 2 -1075)
+						,(* (1- (ash 1 54))
+						    (expt 2 970))))
+	append
+	(loop for p from uscale-printer::+pow10-min+
+		to uscale-printer::+pow10-max+
+	      append
+	      (loop for d in '(1 #xffffffffffffffff)
+		    for v = (* d (expt 10 p))
+		    for f = (uscale-printer::parse d p format)
+		    unless (if (< min v max)
+			       (and (typep f format)
+				    (uscale-printer::correct-parse-p f d p))
+			       (null f))
+		      collect (list d p format f)))))
+
+(compile 'check-parse-powers)
+
+#-amd64
+(define-test uscale.parse.powers
+    (:tag :reader)
+  (assert-equal '() (check-parse-powers)))
+
+;; Numbers as close as 19 digits allow to where the result changes.
+#-amd64
+(define-test uscale.read.limits
+    (:tag :reader)
+  (flet ((check-double (string high low)
+	   (assert-eql (kernel:make-double-float high low)
+		       (read-from-string string)))
+	 (check-single (string bits)
+	   (assert-eql (kernel:make-single-float bits)
+		       (read-from-string string)))
+	 (check-error (string)
+	   (assert-error 'reader-error (read-from-string string))))
+    ;; Overflow
+    (check-double "1.797693134862315807d308" #x7fefffff #xffffffff)
+    (check-error "1.797693134862315808d308")
+    (check-single "3.402823567797336616f38" #x7f7fffff)
+    (check-error "3.402823567797336617f38")
+    ;; Underflow
+    (check-double "2.470328229206232721d-324" 0 1)
+    (check-error "2.470328229206232720d-324")
+    (check-single "7.006492321624085355f-46" 1)
+    (check-error "7.006492321624085354f-46")
+    ;; The largest denormal and the smallest normal float
+    (check-double "2.2250738585072011d-308" #x000fffff #xffffffff)
+    (check-double "2.2250738585072012d-308" #x00100000 0)
+    (check-single "1.1754942f-38" #x007fffff)
+    (check-single "1.1754943f-38" #x00800000)
+    ;; Rounding up to the next power of 2
+    (check-double "9007199254740991.5d0" #x43400000 0)
+    (check-single "16777215.5f0" #x4b800000)
+    ;; The largest integer that fits in 64 bits, and one more
+    (check-double "18446744073709551615d0" #x43f00000 0)
+    (check-double "18446744073709551616d0" #x43f00000 0)
+    ;; The ends of the table of powers of 10, and far beyond them
+    (dolist (string '("1d347" "1d348" "1d-348" "1d-349"
+		      "1f347" "1f348" "1f-348" "1f-349"
+		      "1d99999999999" "1d-99999999999"
+		      "1f99999999999" "1f-99999999999"))
+      (check-error string))
+    (check-double "0d99999999999" 0 0)
+    (check-double "0d-99999999999" 0 0)
+    ;; Large exponents that are canceled by the digits
+    (let ((zeros (make-string 400 :initial-element #\0)))
+      (check-double (format nil "0.~A1d401" zeros) #x3ff00000 0)
+      (check-double (format nil "1~Ad-400" zeros) #x3ff00000 0)
+      (check-double (format nil "~A1.5d0" zeros) #x3ff80000 0)
+      (check-double (format nil "1.5~Ad0" zeros) #x3ff80000 0))))

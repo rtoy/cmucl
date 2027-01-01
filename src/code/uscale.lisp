@@ -1099,75 +1099,35 @@
 		    (values new-k new-digits))))
 	    (digits-at position))))))
 
-(defun pack32 (m e)
-  (when (logbitp 23 m)
-    (setf m (logior (logandc2 m (ash 1 23))
-		    (ash (+ e 150) 23))))
-  (kernel:make-single-float m))
-
-(defun parse (d p format)
-  "Return D*10^P rounded to the nearest float of type FORMAT, which is
-  SINGLE-FLOAT or DOUBLE-FLOAT, with ties to even.  D must be positive, and
-  the result must not overflow or underflow to zero."
-  (declare (type (unsigned-byte 64) d)
-	   (fixnum p))
-  (flet ((scale (digits max-e)
-	   ;; Return the high and low words of M, and E, such that M*2^-E
-	   ;; is D*10^P rounded to DIGITS bits.
-	   (let* ((b (integer-length d))
-		  (lp (log2-pow-10 p))
-		  (e (min max-e (- digits b lp))))
-	     (multiple-value-bind (pre-hi pre-lo pre-s)
-		 (prescale (- e (- 64 b)) p lp)
-	       (multiple-value-bind (hi lo)
-		   (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
-				 pre-hi
-				 pre-lo
-				 pre-s)
-		 (let* ((u (logior (ash hi 32) lo))
-			(adj (if (>= u (- (ash 1 (+ digits 2)) 2))
-				 1
-				 0)))
-		   (setf u (logior (ash u (- adj))
-				   (logand u 1)))
-		   (decf e adj)
-		   (multiple-value-bind (m-hi m-lo)
-		       (uround-words (ldb (byte 32 32) u)
-				     (ldb (byte 32 0) u))
-		     (values m-hi m-lo e))))))))
-    (ecase format
-      (single-float
-       (multiple-value-bind (m-hi m-lo e)
-	   (scale 24 149)
-	 (declare (ignore m-hi))
-	 (pack32 m-lo (- e))))
-      (double-float
-       (multiple-value-bind (m-hi m-lo e)
-	   (scale 53 1074)
-	 (pack64-words m-hi m-lo (- e)))))))
-
 (defun pack64-words (hi lo e)
   "Return the double-float M*2^E, where HI and LO are the high and low words
-  of M.  M must be at most 2^53, and can only be less than 2^52 if E is
-  -1074."
+  of M, or NIL if it's zero or too large.  M must be at most 2^53, and can
+  only be less than 2^52 if E is -1074."
   (declare (type word hi lo)
 	   (fixnum e))
   ;; If M has its top bit set, adding it also adds 1 to the exponent.
-  (kernel:make-double-float (+ (ash (+ e 1074) 20) hi) lo))
+  (let ((high (+ (ash (+ e 1074) 20) hi)))
+    (unless (or (>= high #x7ff00000)
+		(and (zerop high)
+		     (zerop lo)))
+      (kernel:make-double-float high lo))))
 
 (defun pack32 (m e)
-  "Return the single-float M*2^E.  M must be at most 2^24, and can only be
-  less than 2^23 if E is -149."
+  "Return the single-float M*2^E, or NIL if it's zero or too large.  M must
+  be at most 2^24, and can only be less than 2^23 if E is -149."
   (declare (type word m)
 	   (fixnum e))
-  (kernel:make-single-float (+ (ash (+ e 149) 23) m)))
+  (let ((bits (+ (ash (+ e 149) 23) m)))
+    (unless (or (>= bits #x7f800000)
+		(zerop bits))
+      (kernel:make-single-float bits))))
 
 (defun parse (d p format)
   "Return D*10^P rounded to the nearest float of type FORMAT, which is
-  SINGLE-FLOAT or DOUBLE-FLOAT, with ties to even.  D must be positive, and
-  the result must not overflow or underflow to zero."
+  SINGLE-FLOAT or DOUBLE-FLOAT, with ties to even.  D must be positive.
+  Returns NIL if the result would overflow or underflow to zero."
   (declare (type (unsigned-byte 64) d)
-	   (fixnum p))
+	   (type (integer #.+pow10-min+ #.+pow10-max+) p))
   (flet ((scale (digits max-e)
 	   ;; Return the high and low words of M, and E, such that M*2^-E
 	   ;; is D*10^P rounded to DIGITS bits.
@@ -1178,7 +1138,11 @@
 	     (multiple-value-bind (pre-hi pre-lo pre-s)
 		 (prescale (- e (- 64 b)) p lp)
 	       (multiple-value-bind (hi lo)
-		   (uscale-words (ash d (- 64 b)) pre-hi pre-lo pre-s)
+		   (if (> pre-s 63)
+		       ;; This is less than a quarter of the smallest
+		       ;; denormal.
+		       (values 0 0)
+		       (uscale-words (ash d (- 64 b)) pre-hi pre-lo pre-s))
 		 (declare (type word hi lo))
 		 ;; M can have one bit too many, which is bit DIGITS + 2 of
 		 ;; the unrounded value.
