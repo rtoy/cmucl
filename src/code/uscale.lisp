@@ -1222,6 +1222,7 @@
 	(short-aux m-hi m-lo e +single-extra-bits+ +single-min-e+)
 	(short-aux m-hi m-lo e +double-extra-bits+ +double-min-e+))))
 
+;; This is countDigits in C, but N is less than 10^9.
 (defun digit-count (n)
   "The number of decimal digits in N, which must be less than 10^9."
   (declare (type (integer 0 999999999) n))
@@ -1235,8 +1236,42 @@
 	((< n 100000000) 8)
 	(t 9)))
 
-;; This takes the place of trimZeros and formatBase10 in C.  D is split into
-;; two parts of 9 digits, HIGH and LOW, so that each part fits in a word:
+;; This is trimZeros in C, but X is less than 10^9, so it fits in a word.  C
+;; cuts 8, 4, 2, and then 1 zeros, using 64-bit multiplies instead of
+;; divisions.
+(defun trim-zeros (x p)
+  "Remove the trailing zeros from X, adding 1 to P for each one, so that
+  X*10^P stays the same.  Returns the new X and P."
+  (declare (type (integer 0 999999999) x)
+	   (fixnum p))
+  (unless (zerop x)
+    (loop
+      (multiple-value-bind (quot rem)
+	  (truncate x 10)
+	(unless (zerop rem)
+	  (return))
+	(setf x quot)
+	(incf p))))
+  (values x p))
+
+;; This is formatBase10 in C, but X is less than 10^9, and it stores one
+;; digit at a time.
+(defun format-base10 (string x start end)
+  "Store the decimal digits of X in STRING from START to END, with leading
+  zeros if there are fewer digits than that."
+  (declare (type (simple-array character (*)) string)
+	   (type (integer 0 999999999) x)
+	   (type (integer 0 18) start end))
+  (loop while (> end start)
+	do (multiple-value-bind (quot rem)
+	       (truncate x 10)
+	     (decf end)
+	     (setf (schar string end)
+		   (code-char (+ rem #.(char-code #\0))))
+	     (setf x quot))))
+
+;; C calls trimZeros and formatBase10 with all of D.  Here D is split into two
+;; parts of 9 digits, HIGH and LOW, so that each part fits in a word:
 ;; D = HIGH*10^9 + LOW.
 (defun digits-string (d-hi d-lo p)
   "Return the position of the decimal point and the digit string of D*10^P,
@@ -1250,39 +1285,24 @@
     (let* ((count (if (zerop high)
 		      (digit-count low)
 		      (+ 9 (digit-count high))))
-	   (end count))
-      (declare (type (integer 0 18) count end))
+	   (k (+ p count)))
+      (declare (type (integer 0 18) count))
       (when (and (zerop low) (plusp high))
 	(setf low high)
 	(setf high 0)
-	(decf end 9))
-      ;; Drop trailing zeros, so the string can be made the right size.
-      (unless (zerop low)
-	(loop
-	  (multiple-value-bind (quot rem)
-	      (truncate low 10)
-	    (unless (zerop rem)
-	      (return))
-	    (setf low quot)
-	    (decf end))))
-      (let ((string (make-string end))
-	    (split (if (zerop high) 0 (- count 9))))
-	(declare (type (integer 0 9) split))
-	;; Store the digits of LOW, going down to SPLIT, and then those of
-	;; HIGH.
-	(loop
-	  (loop while (> end split)
-		do (multiple-value-bind (quot rem)
-		       (truncate low 10)
-		     (decf end)
-		     (setf (schar string end)
-			   (code-char (+ rem #.(char-code #\0))))
-		     (setf low quot)))
-	  (when (zerop split)
-	    (return))
-	  (setf low high)
-	  (setf split 0))
-	(values (+ p count) string)))))
+	(incf p 9))
+      (multiple-value-bind (low p)
+	  (trim-zeros low p)
+	;; END is the number of digits left, and the digits of LOW start at
+	;; SPLIT.
+	(let* ((end (- k p))
+	       (string (make-string end))
+	       (split (if (zerop high) 0 (- count 9))))
+	  (declare (type (integer 0 18) end)
+		   (type (integer 0 9) split))
+	  (format-base10 string low split end)
+	  (format-base10 string high 0 split)
+	  (values k string))))))
 
 ;; Not in the C code.  FLONUM-TO-DIGITS uses this when it isn't given a
 ;; position.
