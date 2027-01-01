@@ -1147,22 +1147,20 @@
 	 (pack64-words m-hi m-lo (- e)))))))
 
 (defun pack64-words (hi lo e)
-  (let ((m (logior (ash hi 32) lo)))
-    (when (not (zerop (logand m (ash 1 52))))
-      (setf m (logior (logandc2 m (ash 1 52))
-		      (ash (+ e 1075) 52))))
-    (let ((hi-bits (ash m -32))
-	  (lo-bits (ldb (byte 32 0) m)))
-      (kernel:make-double-float (if (logbitp 31 hi-bits)
-				    (- hi-bits (ash 1 32))
-				    hi-bits)
-				lo-bits))))
+  "Return the double-float M*2^E, where HI and LO are the high and low words
+  of M.  M must be at most 2^53, and can only be less than 2^52 if E is
+  -1074."
+  (declare (type word hi lo)
+	   (fixnum e))
+  ;; If M has its top bit set, adding it also adds 1 to the exponent.
+  (kernel:make-double-float (+ (ash (+ e 1074) 20) hi) lo))
 
 (defun pack32 (m e)
-  (when (logbitp 23 m)
-    (setf m (logior (logandc2 m (ash 1 23))
-		    (ash (+ e 150) 23))))
-  (kernel:make-single-float m))
+  "Return the single-float M*2^E.  M must be at most 2^24, and can only be
+  less than 2^23 if E is -149."
+  (declare (type word m)
+	   (fixnum e))
+  (kernel:make-single-float (+ (ash (+ e 149) 23) m)))
 
 (defun parse (d p format)
   "Return D*10^P rounded to the nearest float of type FORMAT, which is
@@ -1176,24 +1174,25 @@
 	   (let* ((b (integer-length d))
 		  (lp (log2-pow-10 p))
 		  (e (min max-e (- digits b lp))))
+	     (declare (fixnum e))
 	     (multiple-value-bind (pre-hi pre-lo pre-s)
 		 (prescale (- e (- 64 b)) p lp)
 	       (multiple-value-bind (hi lo)
-		   (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
-				 pre-hi
-				 pre-lo
-				 pre-s)
-		 (let* ((u (logior (ash hi 32) lo))
-			(adj (if (>= u (- (ash 1 (+ digits 2)) 2))
-				 1
-				 0)))
-		   (setf u (logior (ash u (- adj))
-				   (logand u 1)))
-		   (decf e adj)
-		   (multiple-value-bind (m-hi m-lo)
-		       (uround-words (ldb (byte 32 32) u)
-				     (ldb (byte 32 0) u))
-		     (values m-hi m-lo e))))))))
+		   (uscale-words (ash d (- 64 b)) pre-hi pre-lo pre-s)
+		 (declare (type word hi lo))
+		 ;; M can have one bit too many, which is bit DIGITS + 2 of
+		 ;; the unrounded value.
+		 (when (if (= digits 53)
+			   (logbitp 23 hi)
+			   (logbitp 26 lo))
+		   (setf lo (logior (ash lo -1)
+				    (ash (logand hi 1) 31)
+				    (logand lo 1)))
+		   (setf hi (ash hi -1))
+		   (decf e))
+		 (multiple-value-bind (m-hi m-lo)
+		     (uround-words hi lo)
+		   (values m-hi m-lo e)))))))
     (ecase format
       (single-float
        (multiple-value-bind (m-hi m-lo e)
