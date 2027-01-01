@@ -774,7 +774,8 @@
 (declaim (inline unpack64 shift-right-2 log10-pow-2 log2-pow-10))
 
 (declaim (ext:start-block short digits-string uscale-float-digits
-			  uscale-fixed-digits))
+			  uscale-fixed-digits
+			  parse))
 
 (defun trim-zeros-words (x-hi x-lo p)
   "Remove the trailing zeros from X*10^P, where X-HI and X-LO are the high
@@ -1098,7 +1099,46 @@
 		    (values new-k new-digits))))
 	    (digits-at position))))))
 
+(defun pack64-words (hi lo e)
+  (let ((m (logior (ash hi 32) lo)))
+    (when (not (zerop (logand m (ash 1 52))))
+      (setf m (logior (logand m (ash 1 52))
+		      (ash (+ e 1075) 52))))
+    (let ((hi-bits (ash m -32))
+	  (lo-bits (ldb (byte 0 32) m)))
+      (kernel:make-double-float (if (logbitp 31 hi-bits)
+				    (- hi-bits (ash 1 32))
+				    hi-bits)
+				lo-bits))))
+(defun parse (d p)
+  (declare (type (unsigned-byte 64) d)
+	   (fixnum p))
+  (let* ((b (integer-length d))
+	 (lp (log2-pow-10 p))
+	 (e (- 53 b lp)))
+    (when (> e 1074)
+      (setf e 1074))
+    (multiple-value-bind (pre-hi pre-lo pre-s)
+	(prescale (- e (- 64 b)) p lp)
+      (multiple-value-bind (hi lo)
+	  (uscale-words (ldb (byte 0 64) (ash d (- 64 b)))
+			pre-hi
+			pre-lo
+			pre-s)
+	(let* ((u (logior (ash hi 32) lo))
+	       (adj (if (>= u (- (ash 1 55) 2))
+			1
+			0)))
+	  (setf u (logior (ash u (- adj))
+			  (logand u 1)))
+	  (decf e adj)
+	  (multiple-value-bind (m-hi m-lo)
+	      (uround-words (ldb (byte 32 32) u)
+			    (ldb (byte 0 32) u))
+	    (pack64-words m-hi m-lo (- e))))))))
+		      
 (declaim (ext:end-block))
+
 
 ;;; Timing code.  COMPARE-SHORTEST and COMPARE-FORMAT compare this with
 ;;; Burger-Dybvig.
