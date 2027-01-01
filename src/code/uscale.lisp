@@ -769,7 +769,33 @@
 
 (eval-when (:compile-toplevel :execute :load-toplevel)
 (deftype word ()
-  `(unsigned-byte 32)))
+  `(unsigned-byte 32))
+
+;; The number of zero bits below the significand of a normal float in the
+;; 64-bit M from UNPACK64.
+(defconstant +single-extra-bits+
+  (- 64 vm:single-float-digits))
+(defconstant +double-extra-bits+
+  (- 64 vm:double-float-digits))
+
+;; The values of E from UNPACK64 for the smallest positive normal floats.
+(defconstant +single-min-e+
+  (- (+ vm:single-float-bias 63)))
+(defconstant +double-min-e+
+  (- (+ vm:double-float-bias 63)))
+
+;; The value of E from UNPACK64 for the largest double-float.
+(defconstant +double-max-e+
+  (- vm:double-float-normal-exponent-max
+     vm:double-float-bias
+     64))
+
+(deftype unpacked-exponent ()
+  "The values of E from UNPACK64 for any positive single-float or
+  double-float.  The smallest is for the smallest denormal double-float."
+  `(integer ,(- +double-min-e+
+		(1- vm:double-float-digits))
+	    ,+double-max-e+)))
 
 (declaim (inline unpack64 shift-right-2 log10-pow-2 log2-pow-10))
 
@@ -793,10 +819,11 @@
 ;; The first two return the low word of the result and the next carry or
 ;; borrow.  Note that a borrow of 1 means that there is NO borrow, so a
 ;; subtraction starts with 1.  The multiplies return the high and low words,
-;; and %FLOOR returns the quotient and remainder.
+;; and %FLOOR returns the quotient and remainder.  HI must be less than D for
+;; %FLOOR, so that the quotient fits in a word.
 ;;
-;; SHORT is not an entry point, because then it would have to return its
-;; values boxed, even for the calls from this block.
+;; SHORT and SHORT-AUX are not entry points, because then they would have to
+;; return their values boxed, even for the calls from this block.
 ;;
 ;; These functions return high and low words.  If one branch of a function
 ;; returns a constant such as 0, and another returns a word, the compiler
@@ -857,9 +884,11 @@
 	   ;; The fraction is in HI and LO, just below the high bit of HI.
 	   ;; MIN-E is the value of E for the smallest positive normal
 	   ;; float.
-	   (declare (type (integer 0 2047) biased)
+	   (declare (type (unsigned-byte
+			   #.(byte-size vm:double-float-exponent-byte))
+			  biased)
 		    (type word hi lo)
-		    (type (integer -1085 -189) min-e))
+		    (type (integer #.+double-min-e+ #.+single-min-e+) min-e))
 	   (if (plusp biased)
 	       ;; m |= 1ULL<<63;  e = biased - 1086, for a double-float.
 	       (values (logior hi #x80000000)
@@ -872,21 +901,23 @@
     (etypecase f
       (single-float
        (let ((bits (kernel:single-float-bits f)))
-	 (unpack (ldb (byte 8 23) bits)
-		 (ash (ldb (byte 23 0) bits) 8)
+	 (unpack (ldb vm:single-float-exponent-byte bits)
+		 (ash (ldb vm:single-float-significand-byte bits)
+		      (- +single-extra-bits+ 32))
 		 0
-		 -189)))
+		 +single-min-e+)))
       (double-float
        (multiple-value-bind (hi lo)
 	   (kernel:double-float-bits f)
 	 ;; HI has the sign, 11 bits of exponent, and the top 20 bits of
 	 ;; the fraction.  Shifting the fraction left by 11 moves the top
 	 ;; 11 bits of LO into the high word.
-	 (unpack (ldb (byte 11 20) hi)
-		 (logior (ash (ldb (byte 20 0) hi) 11)
-			 (ash lo -21))
-		 (bignum::%ashl lo 11)
-		 -1085))))))
+	 (unpack (ldb vm:double-float-exponent-byte hi)
+		 (logior (ash (ldb vm:double-float-significand-byte hi)
+			      +double-extra-bits+)
+			 (ash lo (- +double-extra-bits+ 32)))
+		 (bignum::%ashl lo +double-extra-bits+)
+		 +double-min-e+))))))
 
 ;; x >> 2
 (defun shift-right-2 (hi lo)
@@ -1028,7 +1059,9 @@
 
 ;; Floor of log10(3/4*2^e)
 (defun skewed (e)
-  (declare (type (integer -1074 971) e))
+  (declare (type (integer #.(+ +double-min-e+ +double-extra-bits+)
+			  #.(+ +double-max-e+ +double-extra-bits+))
+		 e))
   (ash (- (* e 631305)
 	  261663)
        -21))
@@ -1063,7 +1096,7 @@
   is M*2^E rounded to a multiple of 10^POSITION, with ties to even.  M-HI,
   M-LO, and E are from UNPACK64, and D must be less than 10^18."
   (declare (type word m-hi m-lo)
-	   (type (integer -1137 960) e)
+	   (type unpacked-exponent e)
 	   (type (integer #.(- +pow10-max+) #.(- +pow10-min+)) position))
   (let ((p (- position)))
     (multiple-value-bind (pre-hi pre-lo pre-s)
@@ -1074,119 +1107,123 @@
 
 ;; This is Short in C, with these differences:
 ;;
-;;   - DIGITS has most of it, so it can be used for single-floats too.  C has
-;;     11 and -1085 where this has B and MIN-E.
+;;   - SHORT-AUX has most of it, so it can be used for single-floats too.  C
+;;     has 11 and -1085 where this has B and MIN-E.
 ;;   - C also removes the trailing zeros, but here DIGITS-STRING does that.
 ;;
 ;; M, min, max, dmin, dmax, and d are each two words.
+(defun short-aux (m-hi m-lo e b min-e)
+  "Do the work of SHORT for the float M*2^E, where M-HI, M-LO, and E are from
+  UNPACK64.  B is the number of zero bits below the significand in M for a
+  normal float.  MIN-E is the value of E for the smallest positive normal
+  float; a smaller E means the float is denormal."
+  (declare (type word m-hi m-lo)
+	   (type unpacked-exponent e)
+	   (type (integer #.+double-extra-bits+ 63) b)
+	   (type (integer #.+double-min-e+ #.+single-min-e+) min-e))
+  (let* (;; if (e < -1085) b = 11 + (-1085 - e);
+	 (b (if (< e min-e)
+		(+ b (- min-e e))
+		b))
+	 ;; m == 1ULL<<63 && e > -1085
+	 ;;
+	 ;; F is a power of 2, so the next smaller float is
+	 ;; closer than the next larger one.
+	 (closer (and (= m-hi #x80000000)
+		      (zerop m-lo)
+		      (> e min-e)))
+	 ;; p = -skewed(e+b) or p = -log10Pow2(e+b)
+	 (p (- (if closer
+		   (skewed (+ e b))
+		   (log10-pow-2 (+ e b)))))
+	 ;; odd = (m>>b) & 1
+	 (odd (if (if (< b 32)
+		      (logbitp b m-lo)
+		      (logbitp (- b 32) m-hi))
+		  1
+		  0)))
+    (declare (type (integer #.+double-extra-bits+ 63) b)
+	     (type bit odd))
+    (flet ((power (n)
+	     ;; The words of 1ULL<<N.
+	     (declare (type (integer #.(- +double-extra-bits+ 2) 62) n))
+	     (values (bignum::%ashl (if (< n 32) 0 1) (logand n 31))
+		     (bignum::%ashl (if (< n 32) 1 0) (logand n 31)))))
+      ;; min = m - (1ULL<<(b-2)) or min = m - (1ULL<<(b-1))
+      (multiple-value-bind (min-hi min-lo)
+	  (multiple-value-bind (half-hi half-lo)
+	      (power (if closer (- b 2) (- b 1)))
+	    (multiple-value-bind (lo borrow)
+		(bignum::%subtract-with-borrow m-lo half-lo 1)
+	      (values (values (bignum::%subtract-with-borrow
+			       m-hi half-hi borrow))
+		      lo)))
+	(declare (type word min-hi min-lo))
+	;; max = m + (1ULL<<(b-1))
+	(multiple-value-bind (max-hi max-lo)
+	    (multiple-value-bind (half-hi half-lo)
+		(power (- b 1))
+	      (multiple-value-bind (lo carry)
+		  (bignum::%add-with-carry m-lo half-lo 0)
+		(values (values (bignum::%add-with-carry
+				 m-hi half-hi carry))
+			lo)))
+	  (declare (type word max-hi max-lo))
+	  (multiple-value-bind (pre-hi pre-lo pre-s)
+	      (prescale e p (log2-pow-10 p))
+	    ;; dmin = uceil(unudge(uscale(min, pre), +odd))
+	    (multiple-value-bind (dmin-hi dmin-lo)
+		(multiple-value-bind (hi lo)
+		    (uscale-words min-hi min-lo pre-hi pre-lo pre-s)
+		  (uceil-nudge hi lo odd))
+	      ;; dmax = ufloor(unudge(uscale(max, pre), -odd))
+	      (multiple-value-bind (dmax-hi dmax-lo)
+		  (multiple-value-bind (hi lo)
+		      (uscale-words max-hi max-lo
+				    pre-hi pre-lo pre-s)
+		    (ufloor-nudge hi lo odd))
+		;; C computes d0 = dmax / 10 * 10, and then tests
+		;; d0 >= dmin.  Since d0 = dmax - dmax % 10, that's
+		;; the same as dmax % 10 <= dmax - dmin.  WIDTH is
+		;; dmax - dmin, and REM is dmax % 10.
+		;;
+		;; The interval is less than 10 wide, so the low
+		;; words are enough to get its width.
+		(let ((width (values (bignum::%subtract-with-borrow
+				      dmax-lo dmin-lo 1))))
+		  ;; dmax / 10 and dmax % 10, one word at a time.
+		  (multiple-value-bind (q-hi rem)
+		      (truncate dmax-hi 10)
+		    (multiple-value-bind (q-lo rem)
+			(bignum::%floor rem dmax-lo 10)
+		      (cond ((<= rem width)
+			     ;; d0 >= dmin, so use dmax/10.
+			     (values q-hi q-lo (- 1 p)))
+			    ((zerop width)
+			     ;; dmin == dmax
+			     (values dmin-hi dmin-lo (- p)))
+			    (t
+			     ;; d = uround(uscale(m, pre))
+			     (multiple-value-bind (hi lo)
+				 (uscale-words m-hi m-lo
+					       pre-hi pre-lo pre-s)
+			       (multiple-value-bind (d-hi d-lo)
+				   (uround-words hi lo)
+				 (values d-hi d-lo
+					 (- p)))))))))))))))))
+
 (defun short (f)
   "Return the high and low words of D, and P, such that D*10^P is the
   shortest decimal that reads back as F, and the closest to F of that
   length, except that D can have trailing zeros.  F must be a positive,
   finite single-float or double-float."
-  (flet ((digits (m-hi m-lo e b min-e)
-	   ;; B is the number of zero bits below the significand in M
-	   ;; for a normal float.  MIN-E is the value of E for the
-	   ;; smallest positive normal float; a smaller E means F is
-	   ;; denormal.
-	   (declare (type word m-hi m-lo)
-		    (type (integer -1137 960) e)
-		    (type (integer 11 63) b)
-		    (type (integer -1085 -189) min-e))
-	   (let* (;; if (e < -1085) b = 11 + (-1085 - e);
-		  (b (if (< e min-e)
-			 (+ b (- min-e e))
-			 b))
-		  ;; m == 1ULL<<63 && e > -1085
-		  ;;
-		  ;; F is a power of 2, so the next smaller float is
-		  ;; closer than the next larger one.
-		  (closer (and (= m-hi #x80000000)
-			       (zerop m-lo)
-			       (> e min-e)))
-		  ;; p = -skewed(e+b) or p = -log10Pow2(e+b)
-		  (p (- (if closer
-			    (skewed (+ e b))
-			    (log10-pow-2 (+ e b)))))
-		  ;; odd = (m>>b) & 1
-		  (odd (if (< b 32)
-			   (ldb (byte 1 0) (ash m-lo (- b)))
-			   (ldb (byte 1 0) (ash m-hi (- 32 b))))))
-	     (declare (type (integer 11 63) b)
-		      (type bit odd))
-	     (flet ((power (n)
-		      ;; The words of 1ULL<<N.
-		      (declare (type (integer 9 62) n))
-		      (values (bignum::%ashl (if (< n 32) 0 1) (logand n 31))
-			      (bignum::%ashl (if (< n 32) 1 0) (logand n 31)))))
-	       ;; min = m - (1ULL<<(b-2)) or min = m - (1ULL<<(b-1))
-	       (multiple-value-bind (min-hi min-lo)
-		   (multiple-value-bind (half-hi half-lo)
-		       (power (if closer (- b 2) (- b 1)))
-		     (multiple-value-bind (lo borrow)
-			 (bignum::%subtract-with-borrow m-lo half-lo 1)
-		       (values (values (bignum::%subtract-with-borrow
-					m-hi half-hi borrow))
-			       lo)))
-		 (declare (type word min-hi min-lo))
-		 ;; max = m + (1ULL<<(b-1))
-		 (multiple-value-bind (max-hi max-lo)
-		     (multiple-value-bind (half-hi half-lo)
-			 (power (- b 1))
-		       (multiple-value-bind (lo carry)
-			   (bignum::%add-with-carry m-lo half-lo 0)
-			 (values (values (bignum::%add-with-carry
-					  m-hi half-hi carry))
-				 lo)))
-		   (declare (type word max-hi max-lo))
-		   (multiple-value-bind (pre-hi pre-lo pre-s)
-		       (prescale e p (log2-pow-10 p))
-		     ;; dmin = uceil(unudge(uscale(min, pre), +odd))
-		     (multiple-value-bind (dmin-hi dmin-lo)
-			 (multiple-value-bind (hi lo)
-			     (uscale-words min-hi min-lo pre-hi pre-lo pre-s)
-			   (uceil-nudge hi lo odd))
-		       ;; dmax = ufloor(unudge(uscale(max, pre), -odd))
-		       (multiple-value-bind (dmax-hi dmax-lo)
-			   (multiple-value-bind (hi lo)
-			       (uscale-words max-hi max-lo
-					     pre-hi pre-lo pre-s)
-			     (ufloor-nudge hi lo odd))
-			 ;; C computes d0 = dmax / 10 * 10, and then tests
-			 ;; d0 >= dmin.  Since d0 = dmax - dmax % 10, that's
-			 ;; the same as dmax % 10 <= dmax - dmin.  WIDTH is
-			 ;; dmax - dmin, and REM is dmax % 10.
-			 ;;
-			 ;; The interval is less than 10 wide, so the low
-			 ;; words are enough to get its width.
-			 (let ((width (values (bignum::%subtract-with-borrow
-					       dmax-lo dmin-lo 1))))
-			   ;; dmax / 10 and dmax % 10, one word at a time.
-			   (multiple-value-bind (q-hi rem)
-			       (truncate dmax-hi 10)
-			     (multiple-value-bind (q-lo rem)
-				 (bignum::%floor rem dmax-lo 10)
-			       (cond ((<= rem width)
-				      ;; d0 >= dmin, so use dmax/10.
-				      (values q-hi q-lo (- 1 p)))
-				     ((zerop width)
-				      ;; dmin == dmax
-				      (values dmin-hi dmin-lo (- p)))
-				     (t
-				      ;; d = uround(uscale(m, pre))
-				      (multiple-value-bind (hi lo)
-					  (uscale-words m-hi m-lo
-							pre-hi pre-lo pre-s)
-					(multiple-value-bind (d-hi d-lo)
-					    (uround-words hi lo)
-					  (values d-hi d-lo
-						  (- p))))))))))))))))))
-    (multiple-value-bind (m-hi m-lo e)
-	(unpack64 f)
-      (if (typep f 'single-float)
-	  (digits m-hi m-lo e 40 -189)
-	  (digits m-hi m-lo e 11 -1085)))))
+  (multiple-value-bind (m-hi m-lo e)
+      (unpack64 f)
+    (if (typep f 'single-float)
+	(short-aux m-hi m-lo e +single-extra-bits+ +single-min-e+)
+	(short-aux m-hi m-lo e +double-extra-bits+ +double-min-e+))))
 
+;; This is countDigits in C, but N is less than 10^9.
 (defun digit-count (n)
   "The number of decimal digits in N, which must be less than 10^9."
   (declare (type (integer 0 999999999) n))
@@ -1200,8 +1237,42 @@
 	((< n 100000000) 8)
 	(t 9)))
 
-;; This takes the place of trimZeros and formatBase10 in C.  D is split into
-;; two parts of 9 digits, HIGH and LOW, so that each part fits in a word:
+;; This is trimZeros in C, but X is less than 10^9, so it fits in a word.  C
+;; cuts 8, 4, 2, and then 1 zeros, using 64-bit multiplies instead of
+;; divisions.
+(defun trim-zeros (x p)
+  "Remove the trailing zeros from X, adding 1 to P for each one, so that
+  X*10^P stays the same.  Returns the new X and P."
+  (declare (type (integer 0 999999999) x)
+	   (fixnum p))
+  (unless (zerop x)
+    (loop
+      (multiple-value-bind (quot rem)
+	  (truncate x 10)
+	(unless (zerop rem)
+	  (return))
+	(setf x quot)
+	(incf p))))
+  (values x p))
+
+;; This is formatBase10 in C, but X is less than 10^9, and it stores one
+;; digit at a time.
+(defun format-base10 (string x start end)
+  "Store the decimal digits of X in STRING from START to END, with leading
+  zeros if there are fewer digits than that."
+  (declare (type (simple-array character (*)) string)
+	   (type (integer 0 999999999) x)
+	   (type (integer 0 18) start end))
+  (loop while (> end start)
+	do (multiple-value-bind (quot rem)
+	       (truncate x 10)
+	     (decf end)
+	     (setf (schar string end)
+		   (code-char (+ rem #.(char-code #\0))))
+	     (setf x quot))))
+
+;; C calls trimZeros and formatBase10 with all of D.  Here D is split into two
+;; parts of 9 digits, HIGH and LOW, so that each part fits in a word:
 ;; D = HIGH*10^9 + LOW.
 (defun digits-string (d-hi d-lo p)
   "Return the position of the decimal point and the digit string of D*10^P,
@@ -1215,45 +1286,36 @@
     (let* ((count (if (zerop high)
 		      (digit-count low)
 		      (+ 9 (digit-count high))))
-	   (end count))
-      (declare (type (integer 0 18) count end))
+	   (k (+ p count)))
+      (declare (type (integer 0 18) count))
       (when (and (zerop low) (plusp high))
 	(setf low high)
 	(setf high 0)
-	(decf end 9))
-      ;; Drop trailing zeros, so the string can be made the right size.
-      (unless (zerop low)
-	(loop
-	  (multiple-value-bind (quot rem)
-	      (truncate low 10)
-	    (unless (zerop rem)
-	      (return))
-	    (setf low quot)
-	    (decf end))))
-      (let ((string (make-string end))
-	    (split (if (zerop high) 0 (- count 9))))
-	(declare (type (integer 0 9) split))
-	;; Store the digits of LOW, going down to SPLIT, and then those of
-	;; HIGH.
-	(loop
-	  (loop while (> end split)
-		do (multiple-value-bind (quot rem)
-		       (truncate low 10)
-		     (decf end)
-		     (setf (schar string end)
-			   (code-char (+ rem #.(char-code #\0))))
-		     (setf low quot)))
-	  (when (zerop split)
-	    (return))
-	  (setf low high)
-	  (setf split 0))
-	(values (+ p count) string)))))
+	(incf p 9))
+      (multiple-value-bind (low p)
+	  (trim-zeros low p)
+	;; END is the number of digits left, and the digits of LOW start at
+	;; SPLIT.
+	(let* ((end (- k p))
+	       (string (make-string end))
+	       (split (if (zerop high) 0 (- count 9))))
+	  (declare (type (integer 0 18) end)
+		   (type (integer 0 9) split))
+	  (format-base10 string low split end)
+	  (format-base10 string high 0 split)
+	  (values k string))))))
 
+;; Not in the C code.  FLONUM-TO-DIGITS uses this when it isn't given a
+;; position.
 (defun uscale-float-digits (f)
   (multiple-value-bind (d-hi d-lo p)
       (short f)
     (digits-string d-hi d-lo p)))
 
+;; Not in the C code.  FLONUM-TO-DIGITS uses this when it's given a position,
+;; so it has to return the same kind of result as BURGER-DYBVIG-DIGITS: if the
+;; shortest digits end before the position, it returns those instead of more
+;; digits of the exact value.
 (defun uscale-fixed-digits (f position relativep)
   "Return the position of the decimal point and the digit string of F
   rounded to a multiple of 10^POSITION, with ties to even.  If RELATIVEP is
@@ -1269,8 +1331,8 @@
 	  ;; The number of digits that any decimal can have and still be
 	  ;; the same after it's converted to a float and back.
 	  (safe-digits (if (typep f 'single-float)
-			   (if (< e -189) 0 6)
-			   (if (< e -1085) 0 15))))
+			   (if (< e +single-min-e+) 0 6)
+			   (if (< e +double-min-e+) 0 15))))
       ;; F is less than 10^LIMIT.
       (labels ((digits-at (position)
 		 (declare (fixnum position))
