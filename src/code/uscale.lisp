@@ -1172,7 +1172,7 @@
 
 
 ;;; Timing code.  COMPARE-SHORTEST and COMPARE-FORMAT compare this with
-;;; Burger-Dybvig.
+;;; Burger-Dybvig.  COMPARE-PARSE compares PARSE with LISP::MAKE-FLOAT-AUX.
 #||
 (defun time-short (&optional (n 1000000))
   (dolist (x '(0.1d0 2.2250738585072014d-308 0.1f0 3.4028235f38))
@@ -1256,116 +1256,10 @@
 						    (svref data i))))))
 		      (format t "~&;;; ~D characters~%" total))))
       (setf (fdefinition 'lisp::flonum-to-digits) new))))
-||#
-
-
-;;; Checks and timing of PARSE for single-floats and double-floats.
-;;;
-;;; These replace CORRECT-PARSE-P, CHECK-PARSE, and COMPARE-PARSE in
-;;; uscale.lisp.
-
-(defun correct-parse-p (f d p)
-  "True if F is the closest float of its type to D*10^P, with ties to even.
-  Uses only exact arithmetic."
-  (let ((v (* d (expt 10 p)))
-	(min-e (etypecase f
-		 (single-float -149)
-		 (double-float -1074))))
-    (multiple-value-bind (m e)
-	(integer-decode-float f)
-      ;; Undo the normalization of denormals.
-      (cond ((zerop m)
-	     (setf e min-e))
-	    ((< e min-e)
-	     (setf m (ash m (- e min-e)))
-	     (setf e min-e)))
-      (let* ((x (* m (expt 2 e)))
-	     (half (expt 2 (1- e)))
-	     (high (+ x half))
-	     ;; The next smaller float is closer to a power of 2.
-	     (low (- x (if (and (= m (ash 1 (1- (float-digits f))))
-				(> e min-e))
-			   (/ half 2)
-			   half))))
-	(if (evenp m)
-	    (<= low v high)
-	    (< low v high))))))
-
-(defun check-parse (&optional (count 100000))
-  "Check PARSE on COUNT numbers of each kind."
-  (labels ((random-float (format)
-	     (ecase format
-	       (single-float
-		(kernel:make-single-float (+ #x00800000 (random #x7e800000))))
-	       (double-float
-		(kernel:make-double-float (+ #x00100000 (random #x7fd00000))
-					  (random (ash 1 32))))))
-	   (random-decimal (min max)
-	     ;; D*10^P between 10^(MIN-1) and 10^MAX, where D has 1 to 19
-	     ;; digits.
-	     (let* ((digits (1+ (random 19)))
-		    (low (expt 10 (1- digits))))
-	       (values (+ low (random (* 9 low)))
-		       (- (+ min (random (1+ (- max min))))
-			  digits))))
-	   (check (label format generator)
-	     (let ((bad 0))
-	       (dotimes (i count)
-		 (multiple-value-bind (d p expected)
-		     (funcall generator)
-		   (let ((f (parse d p format)))
-		     (unless (and (typep f format)
-				  (if expected
-				      (= f expected)
-				      (correct-parse-p f d p)))
-		       (when (<= (incf bad) 3)
-			 (format t "~&  ~D ~D: ~S~%" d p f))))))
-	       (format t "~&~A ~A: ~D wrong of ~D~%" format label bad count))))
-    (loop for (format min-normal max) in '((double-float -306 308)
-					   (single-float -36 38))
-	  for min-denormal in '(-322 -44)
-	  for digits in '(53 24)
-	  do
-	     (check "random" format
-		    #'(lambda ()
-			(random-decimal min-normal max)))
-	     (check "denormals" format
-		    #'(lambda ()
-			(random-decimal min-denormal (1- min-normal))))
-	     ;; The shortest digits of a float must read back as the same
-	     ;; float.
-	     (check "shortest digits" format
-		    #'(lambda ()
-			(let ((f (random-float format)))
-			  (multiple-value-bind (d p)
-			      (short f)
-			    (values d p f)))))
-	     ;; The 19 digits closest to halfway between two floats, or one
-	     ;; more or less.  For a single-float, rounding these to a
-	     ;; double-float first often gives the wrong answer.
-	     (check "near halfway" format
-		    #'(lambda ()
-			(let ((f (random-float format)))
-			  (multiple-value-bind (m e)
-			      (integer-decode-float f)
-			    (let ((p (- (uscale-float-digits f) 19)))
-			      (values (+ (round (* (+ m 1/2) (expt 2 e))
-						(expt 10 p))
-					 (- (random 3) 1))
-				      p))))))
-	     ;; Odd integers with one bit too many, and multiples of them by
-	     ;; powers of 2, are exactly halfway.
-	     (check "ties" format
-		    #'(lambda ()
-			(values (ash (+ (ash 1 digits)
-					1
-					(* 2 (random (ash 1 (1- digits)))))
-				     (random 11))
-				0))))))
 
 (defun compare-parse (&optional (count 100000))
-  "Time PARSE against what the reader does now to convert the same digits,
-  and against reading the whole number with READ-FROM-STRING."
+  "Time PARSE against LISP::MAKE-FLOAT-AUX on the same digits, and against
+  reading the whole number with READ-FROM-STRING."
   (flet ((run (label format generator)
 	   (let ((floats (make-array count))
 		 (strings (make-array count))
@@ -1435,5 +1329,4 @@
     (run "Singles, 1 to 1000" 'single-float
 	 #'(lambda ()
 	     (+ 1 (random 999f0))))))
-
-
+||#

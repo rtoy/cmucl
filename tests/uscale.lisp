@@ -1,4 +1,4 @@
-;; Tests of the uscale float printer.
+;; Tests of the uscale float printer and reader.
 ;;
 ;; amd64 doesn't use it, so there's nothing to test there.
 
@@ -155,13 +155,136 @@
 		     (random (expt 10 (1+ (random 18)))))
 		 #'digits-string-p))
 
+(defun correct-parse-p (d p format)
+  "True if PARSE returns the closest float of type FORMAT to D*10^P, with
+  ties to even.  D*10^P must not overflow or underflow to zero."
+  (let ((f (uscale-printer::parse d p format))
+	(v (* d (expt 10 p)))
+	(min-e (ecase format
+		 (single-float -149)
+		 (double-float -1074))))
+    (when (typep f format)
+      (multiple-value-bind (m e)
+	  (integer-decode-float f)
+	;; Undo the normalization of denormals.
+	(when (< e min-e)
+	  (setf m (ash m (- e min-e)))
+	  (setf e min-e))
+	(let* ((x (* m (expt 2 e)))
+	       (half (expt 2 (1- e)))
+	       (high (+ x half))
+	       ;; The next smaller float is closer to a power of 2.
+	       (low (- x (if (and (= m (ash 1 (1- (float-digits f))))
+				  (> e min-e))
+			     (/ half 2)
+			     half))))
+	  (if (evenp m)
+	      (<= low v high)
+	      (< low v high)))))))
+
+(defun random-decimal (min max)
+  "Returns random D and P with D*10^P from 10^(MIN-1) up to 10^MAX, where D
+  has 1 to 19 digits."
+  (let* ((digits (1+ (random 19)))
+	 (low (expt 10 (1- digits))))
+    (values (+ low (random (* 9 low)))
+	    (- (+ min (random (1+ (- max min))))
+	       digits))))
+
+(defun check-parse-decimals (&optional (count 100000))
+  "Check PARSE with COUNT random decimals for each of normal doubles,
+  denormal doubles, normal singles, and denormal singles."
+  (loop for (format min max) in '((double-float -306 308)
+				  (double-float -322 -307)
+				  (single-float -36 38)
+				  (single-float -44 -37))
+	append (find-failures count
+			      #'(lambda ()
+				  (multiple-value-bind (d p)
+				      (random-decimal min max)
+				    (values d p format)))
+			      #'correct-parse-p)))
+
+(defun check-parse-shortest (&optional (count 100000))
+  "Check that PARSE returns the same float from the shortest digits of COUNT
+  random doubles and singles."
+  (flet ((same-float-p (f)
+	   (multiple-value-bind (k digits)
+	       (uscale-printer:uscale-float-digits f)
+	     (eql f (uscale-printer::parse (parse-integer digits)
+					   (- k (length digits))
+					   (type-of f))))))
+    (append (find-failures count #'random-double #'same-float-p)
+	    (find-failures count #'random-single #'same-float-p))))
+
+(defun check-parse-halfway (&optional (count 100000))
+  "Check PARSE with the 19 digits closest to halfway between two floats, or
+  one more or less, for COUNT random doubles and singles.  Rounding these to
+  a double-float first often gives the wrong single-float."
+  (loop for (format generator) in `((double-float ,#'random-double)
+				    (single-float ,#'random-single))
+	append (find-failures
+		count
+		#'(lambda ()
+		    (let* ((f (funcall generator))
+			   (p (- (uscale-printer:uscale-float-digits f) 19)))
+		      (multiple-value-bind (m e)
+			  (integer-decode-float f)
+			(values (+ (round (* (+ m 1/2) (expt 2 e))
+					  (expt 10 p))
+				   (- (random 3) 1))
+				p
+				format))))
+		#'correct-parse-p)))
+
+(defun check-parse-ties (&optional (count 100000))
+  "Check PARSE with COUNT integers that are exactly halfway between two
+  doubles, and COUNT between two singles."
+  (loop for (format digits) in '((double-float 53)
+				 (single-float 24))
+	append (find-failures
+		count
+		#'(lambda ()
+		    ;; An odd integer with one bit too many, times a power
+		    ;; of 2.
+		    (values (ash (+ (ash 1 digits)
+				    1
+				    (* 2 (random (ash 1 (1- digits)))))
+				 (random 11))
+			    0
+			    format))
+		#'correct-parse-p)))
+
+(defun check-parse-powers ()
+  "Check PARSE with the smallest and largest 64-bit integers and every power
+  of 10 in the table.  It must return NIL exactly when the result would
+  overflow or underflow to zero."
+  (loop for (format min max) in `((single-float ,(expt 2 -150)
+						,(* (1- (ash 1 25))
+						    (expt 2 103)))
+				  (double-float ,(expt 2 -1075)
+						,(* (1- (ash 1 54))
+						    (expt 2 970))))
+	append
+	(loop for p from uscale-printer::+pow10-min+
+		to uscale-printer::+pow10-max+
+	      append
+	      (loop for d in '(1 #xffffffffffffffff)
+		    for v = (* d (expt 10 p))
+		    unless (if (< min v max)
+			       (correct-parse-p d p format)
+			       (null (uscale-printer::parse d p format)))
+		      collect (list d p format)))))
+
 ;; This file is usually loaded as source.
 (mapc #'compile
       '(random-double random-single digits-value shortest-digits-p
 	fixed-digits-p digits-string-p find-failures
 	check-shortest-random check-shortest-decimals
 	check-shortest-powers-of-2 check-fixed-random check-fixed-ties
-	check-digits-string))
+	check-digits-string correct-parse-p random-decimal
+	check-parse-decimals check-parse-shortest check-parse-halfway
+	check-parse-ties check-parse-powers))
 
 #-amd64
 (define-test uscale.shortest
@@ -237,34 +360,13 @@
     (assert-error 'reader-error (read-from-string "1d-324"))
     (assert-error 'reader-error (read-from-string "1e-46"))))
 
-(defun check-parse-powers ()
-  "Check PARSE with the smallest and largest 64-bit integers and every power
-  of 10 in the table.  It must return NIL exactly when the result would
-  overflow or underflow to zero."
-  (loop for (format min max) in `((single-float ,(expt 2 -150)
-						,(* (1- (ash 1 25))
-						    (expt 2 103)))
-				  (double-float ,(expt 2 -1075)
-						,(* (1- (ash 1 54))
-						    (expt 2 970))))
-	append
-	(loop for p from uscale-printer::+pow10-min+
-		to uscale-printer::+pow10-max+
-	      append
-	      (loop for d in '(1 #xffffffffffffffff)
-		    for v = (* d (expt 10 p))
-		    for f = (uscale-printer::parse d p format)
-		    unless (if (< min v max)
-			       (and (typep f format)
-				    (uscale-printer::correct-parse-p f d p))
-			       (null f))
-		      collect (list d p format f)))))
-
-(compile 'check-parse-powers)
-
 #-amd64
-(define-test uscale.parse.powers
+(define-test uscale.parse
     (:tag :reader)
+  (assert-equal '() (check-parse-decimals 1000))
+  (assert-equal '() (check-parse-shortest 1000))
+  (assert-equal '() (check-parse-halfway 1000))
+  (assert-equal '() (check-parse-ties 1000))
   (assert-equal '() (check-parse-powers)))
 
 ;; Numbers as close as 19 digits allow to where the result changes.
