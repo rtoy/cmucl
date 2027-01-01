@@ -79,9 +79,15 @@
 	    (= (digits-value new-k new-digits) expected))))))
 
 (defun digits-string-p (d)
-  "True if DIGITS-STRING returns the decimal digits of the integer D."
-  (string= (uscale-printer::digits-string d)
-	   (format nil "~D" d)))
+  "True if DIGITS-STRING returns the decimal digits of the positive integer
+  D without trailing zeros, and where the decimal point goes."
+  (multiple-value-bind (k digits)
+      (uscale-printer::digits-string (ldb (byte 32 32) d)
+				     (ldb (byte 32 0) d)
+				     0)
+    (let ((expected (format nil "~D" d)))
+      (and (= k (length expected))
+	   (string= digits (string-right-trim "0" expected))))))
 
 ;; The functions below can be called with a larger COUNT to run more tests
 ;; by hand, as in (uscale-tests::check-shortest-random 1000000).  They
@@ -152,7 +158,7 @@
   "Check DIGITS-STRING with COUNT random integers of 1 to 18 digits."
   (find-failures count
 		 #'(lambda ()
-		     (random (expt 10 (1+ (random 18)))))
+		     (1+ (random (1- (expt 10 (1+ (random 18)))))))
 		 #'digits-string-p))
 
 ;; This file is usually loaded as source.
