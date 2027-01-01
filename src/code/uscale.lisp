@@ -1102,14 +1102,15 @@
 (defun pack64-words (hi lo e)
   (let ((m (logior (ash hi 32) lo)))
     (when (not (zerop (logand m (ash 1 52))))
-      (setf m (logior (logand m (ash 1 52))
+      (setf m (logior (logandc2 m (ash 1 52))
 		      (ash (+ e 1075) 52))))
     (let ((hi-bits (ash m -32))
-	  (lo-bits (ldb (byte 0 32) m)))
+	  (lo-bits (ldb (byte 32 0) m)))
       (kernel:make-double-float (if (logbitp 31 hi-bits)
 				    (- hi-bits (ash 1 32))
 				    hi-bits)
 				lo-bits))))
+
 (defun parse (d p)
   (declare (type (unsigned-byte 64) d)
 	   (fixnum p))
@@ -1121,7 +1122,7 @@
     (multiple-value-bind (pre-hi pre-lo pre-s)
 	(prescale (- e (- 64 b)) p lp)
       (multiple-value-bind (hi lo)
-	  (uscale-words (ldb (byte 0 64) (ash d (- 64 b)))
+	  (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
 			pre-hi
 			pre-lo
 			pre-s)
@@ -1134,7 +1135,7 @@
 	  (decf e adj)
 	  (multiple-value-bind (m-hi m-lo)
 	      (uround-words (ldb (byte 32 32) u)
-			    (ldb (byte 0 32) u))
+			    (ldb (byte 32 0) u))
 	    (pack64-words m-hi m-lo (- e))))))))
 		      
 (declaim (ext:end-block))
