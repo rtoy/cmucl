@@ -921,7 +921,7 @@
        -21))
 
 (defun prescale (e p lp)
-  (declare (type (integer -1163 1074) e)
+  (declare (type (integer -1192 1074) e)
 	   (type (integer #.+pow10-min+ #.+pow10-max+) p)
 	   (type (integer -1157 1152) lp))
   (assert (<= +pow10-min+ p +pow10-max+))
@@ -1099,6 +1099,53 @@
 		    (values new-k new-digits))))
 	    (digits-at position))))))
 
+(defun pack32 (m e)
+  (when (logbitp 23 m)
+    (setf m (logior (logandc2 m (ash 1 23))
+		    (ash (+ e 150) 23))))
+  (kernel:make-single-float m))
+
+(defun parse (d p format)
+  "Return D*10^P rounded to the nearest float of type FORMAT, which is
+  SINGLE-FLOAT or DOUBLE-FLOAT, with ties to even.  D must be positive, and
+  the result must not overflow or underflow to zero."
+  (declare (type (unsigned-byte 64) d)
+	   (fixnum p))
+  (flet ((scale (digits max-e)
+	   ;; Return the high and low words of M, and E, such that M*2^-E
+	   ;; is D*10^P rounded to DIGITS bits.
+	   (let* ((b (integer-length d))
+		  (lp (log2-pow-10 p))
+		  (e (min max-e (- digits b lp))))
+	     (multiple-value-bind (pre-hi pre-lo pre-s)
+		 (prescale (- e (- 64 b)) p lp)
+	       (multiple-value-bind (hi lo)
+		   (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
+				 pre-hi
+				 pre-lo
+				 pre-s)
+		 (let* ((u (logior (ash hi 32) lo))
+			(adj (if (>= u (- (ash 1 (+ digits 2)) 2))
+				 1
+				 0)))
+		   (setf u (logior (ash u (- adj))
+				   (logand u 1)))
+		   (decf e adj)
+		   (multiple-value-bind (m-hi m-lo)
+		       (uround-words (ldb (byte 32 32) u)
+				     (ldb (byte 32 0) u))
+		     (values m-hi m-lo e))))))))
+    (ecase format
+      (single-float
+       (multiple-value-bind (m-hi m-lo e)
+	   (scale 24 149)
+	 (declare (ignore m-hi))
+	 (pack32 m-lo (- e))))
+      (double-float
+       (multiple-value-bind (m-hi m-lo e)
+	   (scale 53 1074)
+	 (pack64-words m-hi m-lo (- e)))))))
+
 (defun pack64-words (hi lo e)
   (let ((m (logior (ash hi 32) lo)))
     (when (not (zerop (logand m (ash 1 52))))
@@ -1111,32 +1158,52 @@
 				    hi-bits)
 				lo-bits))))
 
-(defun parse (d p)
+(defun pack32 (m e)
+  (when (logbitp 23 m)
+    (setf m (logior (logandc2 m (ash 1 23))
+		    (ash (+ e 150) 23))))
+  (kernel:make-single-float m))
+
+(defun parse (d p format)
+  "Return D*10^P rounded to the nearest float of type FORMAT, which is
+  SINGLE-FLOAT or DOUBLE-FLOAT, with ties to even.  D must be positive, and
+  the result must not overflow or underflow to zero."
   (declare (type (unsigned-byte 64) d)
 	   (fixnum p))
-  (let* ((b (integer-length d))
-	 (lp (log2-pow-10 p))
-	 (e (- 53 b lp)))
-    (when (> e 1074)
-      (setf e 1074))
-    (multiple-value-bind (pre-hi pre-lo pre-s)
-	(prescale (- e (- 64 b)) p lp)
-      (multiple-value-bind (hi lo)
-	  (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
-			pre-hi
-			pre-lo
-			pre-s)
-	(let* ((u (logior (ash hi 32) lo))
-	       (adj (if (>= u (- (ash 1 55) 2))
-			1
-			0)))
-	  (setf u (logior (ash u (- adj))
-			  (logand u 1)))
-	  (decf e adj)
-	  (multiple-value-bind (m-hi m-lo)
-	      (uround-words (ldb (byte 32 32) u)
-			    (ldb (byte 32 0) u))
-	    (pack64-words m-hi m-lo (- e))))))))
+  (flet ((scale (digits max-e)
+	   ;; Return the high and low words of M, and E, such that M*2^-E
+	   ;; is D*10^P rounded to DIGITS bits.
+	   (let* ((b (integer-length d))
+		  (lp (log2-pow-10 p))
+		  (e (min max-e (- digits b lp))))
+	     (multiple-value-bind (pre-hi pre-lo pre-s)
+		 (prescale (- e (- 64 b)) p lp)
+	       (multiple-value-bind (hi lo)
+		   (uscale-words (ldb (byte 64 0) (ash d (- 64 b)))
+				 pre-hi
+				 pre-lo
+				 pre-s)
+		 (let* ((u (logior (ash hi 32) lo))
+			(adj (if (>= u (- (ash 1 (+ digits 2)) 2))
+				 1
+				 0)))
+		   (setf u (logior (ash u (- adj))
+				   (logand u 1)))
+		   (decf e adj)
+		   (multiple-value-bind (m-hi m-lo)
+		       (uround-words (ldb (byte 32 32) u)
+				     (ldb (byte 32 0) u))
+		     (values m-hi m-lo e))))))))
+    (ecase format
+      (single-float
+       (multiple-value-bind (m-hi m-lo e)
+	   (scale 24 149)
+	 (declare (ignore m-hi))
+	 (pack32 m-lo (- e))))
+      (double-float
+       (multiple-value-bind (m-hi m-lo e)
+	   (scale 53 1074)
+	 (pack64-words m-hi m-lo (- e)))))))
 		      
 (declaim (ext:end-block))
 
@@ -1229,24 +1296,32 @@
 ||#
 
 
+;;; Checks and timing of PARSE for single-floats and double-floats.
+;;;
+;;; These replace CORRECT-PARSE-P, CHECK-PARSE, and COMPARE-PARSE in
+;;; uscale.lisp.
+
 (defun correct-parse-p (f d p)
-  "True if F is the double-float closest to D*10^P, with ties to even.  Uses
-  only exact arithmetic."
-  (let ((v (* d (expt 10 p))))
+  "True if F is the closest float of its type to D*10^P, with ties to even.
+  Uses only exact arithmetic."
+  (let ((v (* d (expt 10 p)))
+	(min-e (etypecase f
+		 (single-float -149)
+		 (double-float -1074))))
     (multiple-value-bind (m e)
 	(integer-decode-float f)
       ;; Undo the normalization of denormals.
       (cond ((zerop m)
-	     (setf e -1074))
-	    ((< e -1074)
-	     (setf m (ash m (- e -1074)))
-	     (setf e -1074)))
+	     (setf e min-e))
+	    ((< e min-e)
+	     (setf m (ash m (- e min-e)))
+	     (setf e min-e)))
       (let* ((x (* m (expt 2 e)))
 	     (half (expt 2 (1- e)))
 	     (high (+ x half))
 	     ;; The next smaller float is closer to a power of 2.
-	     (low (- x (if (and (= m (ash 1 52))
-				(> e -1074))
+	     (low (- x (if (and (= m (ash 1 (1- (float-digits f))))
+				(> e min-e))
 			   (/ half 2)
 			   half))))
 	(if (evenp m)
@@ -1255,9 +1330,13 @@
 
 (defun check-parse (&optional (count 100000))
   "Check PARSE on COUNT numbers of each kind."
-  (labels ((random-double ()
-	     (kernel:make-double-float (+ #x00100000 (random #x7fd00000))
-				       (random (ash 1 32))))
+  (labels ((random-float (format)
+	     (ecase format
+	       (single-float
+		(kernel:make-single-float (+ #x00800000 (random #x7e800000))))
+	       (double-float
+		(kernel:make-double-float (+ #x00100000 (random #x7fd00000))
+					  (random (ash 1 32))))))
 	   (random-decimal (min max)
 	     ;; D*10^P between 10^(MIN-1) and 10^MAX, where D has 1 to 19
 	     ;; digits.
@@ -1266,55 +1345,65 @@
 	       (values (+ low (random (* 9 low)))
 		       (- (+ min (random (1+ (- max min))))
 			  digits))))
-	   (check (label generator)
+	   (check (label format generator)
 	     (let ((bad 0))
 	       (dotimes (i count)
 		 (multiple-value-bind (d p expected)
 		     (funcall generator)
-		   (let ((f (parse d p)))
-		     (unless (if expected
-				 (= f expected)
-				 (correct-parse-p f d p))
+		   (let ((f (parse d p format)))
+		     (unless (and (typep f format)
+				  (if expected
+				      (= f expected)
+				      (correct-parse-p f d p)))
 		       (when (<= (incf bad) 3)
 			 (format t "~&  ~D ~D: ~S~%" d p f))))))
-	       (format t "~&~A: ~D wrong of ~D~%" label bad count))))
-    (check "Random"
-	   #'(lambda ()
-	       (random-decimal -306 308)))
-    (check "Denormals"
-	   #'(lambda ()
-	       (random-decimal -322 -307)))
-    ;; The shortest digits of a double must read back as the same double.
-    (check "Shortest digits"
-	   #'(lambda ()
-	       (let ((f (random-double)))
-		 (multiple-value-bind (d p)
-		     (short f)
-		   (values d p f)))))
-    ;; The 19 digits closest to halfway between two doubles, or one more or
-    ;; less.
-    (check "Near halfway"
-	   #'(lambda ()
-	       (let ((f (random-double)))
-		 (multiple-value-bind (m e)
-		     (integer-decode-float f)
-		   (let ((p (- (uscale-float-digits f) 19)))
-		     (values (+ (round (* (+ m 1/2) (expt 2 e))
-				       (expt 10 p))
-				(- (random 3) 1))
-			     p))))))
-    ;; 54-bit odd integers, and multiples of them by powers of 2, are
-    ;; exactly halfway.
-    (check "Ties"
-	   #'(lambda ()
-	       (values (ash (+ (ash 1 53) 1 (* 2 (random (ash 1 52))))
-			    (random 11))
-		       0)))))
+	       (format t "~&~A ~A: ~D wrong of ~D~%" format label bad count))))
+    (loop for (format min-normal max) in '((double-float -306 308)
+					   (single-float -36 38))
+	  for min-denormal in '(-322 -44)
+	  for digits in '(53 24)
+	  do
+	     (check "random" format
+		    #'(lambda ()
+			(random-decimal min-normal max)))
+	     (check "denormals" format
+		    #'(lambda ()
+			(random-decimal min-denormal (1- min-normal))))
+	     ;; The shortest digits of a float must read back as the same
+	     ;; float.
+	     (check "shortest digits" format
+		    #'(lambda ()
+			(let ((f (random-float format)))
+			  (multiple-value-bind (d p)
+			      (short f)
+			    (values d p f)))))
+	     ;; The 19 digits closest to halfway between two floats, or one
+	     ;; more or less.  For a single-float, rounding these to a
+	     ;; double-float first often gives the wrong answer.
+	     (check "near halfway" format
+		    #'(lambda ()
+			(let ((f (random-float format)))
+			  (multiple-value-bind (m e)
+			      (integer-decode-float f)
+			    (let ((p (- (uscale-float-digits f) 19)))
+			      (values (+ (round (* (+ m 1/2) (expt 2 e))
+						(expt 10 p))
+					 (- (random 3) 1))
+				      p))))))
+	     ;; Odd integers with one bit too many, and multiples of them by
+	     ;; powers of 2, are exactly halfway.
+	     (check "ties" format
+		    #'(lambda ()
+			(values (ash (+ (ash 1 digits)
+					1
+					(* 2 (random (ash 1 (1- digits)))))
+				     (random 11))
+				0))))))
 
 (defun compare-parse (&optional (count 100000))
   "Time PARSE against what the reader does now to convert the same digits,
   and against reading the whole number with READ-FROM-STRING."
-  (flet ((run (label generator)
+  (flet ((run (label format generator)
 	   (let ((floats (make-array count))
 		 (strings (make-array count))
 		 (numbers (make-array count))
@@ -1332,7 +1421,7 @@
 		   ;; 10^-3 to 10^7 are printed without an exponent.
 		   (let ((fraction 0)
 			 (exponent 0))
-		     (cond ((<= 1d-3 f 1d7)
+		     (cond ((<= 1f-3 f 1f7)
 			    (when (plusp p)
 			      (setf d (* d (expt 10 p)))
 			      (setf p 0))
@@ -1345,23 +1434,23 @@
 		     (setf (svref exponents i) exponent)
 		     (setf (svref divisors i) (expt 10 fraction))))
 		 (unless (= f
-			    (parse (svref numbers i) (svref powers i))
+			    (parse (svref numbers i) (svref powers i) format)
 			    (lisp::make-float-aux (svref exponents i)
 						  (svref numbers i)
 						  (svref divisors i)
-						  'double-float
+						  format
 						  *standard-input*))
 		   (incf differ))))
 	     (format t "~&~%;;; ~A: ~D of ~D differ~%" label differ count)
 	     (format t "~&;;; ~A, parse~%" label)
 	     (time (dotimes (i count)
-		     (parse (svref numbers i) (svref powers i))))
+		     (parse (svref numbers i) (svref powers i) format)))
 	     (format t "~&;;; ~A, make-float-aux~%" label)
 	     (time (dotimes (i count)
 		     (lisp::make-float-aux (svref exponents i)
 					   (svref numbers i)
 					   (svref divisors i)
-					   'double-float
+					   format
 					   *standard-input*)))
 	     (format t "~&;;; ~A, read-from-string~%" label)
 	     (let ((bad 0))
@@ -1370,14 +1459,18 @@
 				  (svref floats i))
 			 (incf bad))))
 	       (format t "~&;;; ~D read wrong~%" bad)))))
-    (run "Random doubles"
+    (run "Random doubles" 'double-float
 	 #'(lambda ()
 	     (kernel:make-double-float (+ #x00100000 (random #x7fd00000))
 				       (random (ash 1 32)))))
-    (run "Doubles, 1 to 1000"
+    (run "Doubles, 1 to 1000" 'double-float
 	 #'(lambda ()
 	     (+ 1 (random 999d0))))
-    (run "Short doubles"
+    (run "Random singles" 'single-float
 	 #'(lambda ()
-	     (coerce (/ (1+ (random 100000)) (expt 10 (random 6)))
-		     'double-float)))))
+	     (kernel:make-single-float (+ #x00800000 (random #x7e800000)))))
+    (run "Singles, 1 to 1000" 'single-float
+	 #'(lambda ()
+	     (+ 1 (random 999f0))))))
+
+
